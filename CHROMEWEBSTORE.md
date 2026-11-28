@@ -192,9 +192,10 @@ _Website content rationale (paste with the YES above): Page2AI reads the page th
 
 ### Privacy policy URL
 ```
-https://github.com/igorsaevets/page2ai-extension/blob/main/PRIVACY.md
+https://page2ai.net/privacy/chrome-extension/
 ```
 _Required even for local-only extensions per CWS User Data FAQ Q14 ([source](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq))._
+_Since 2026-11-28 (BL-67; saved and submitted for review that day, PENDING_REVIEW): this page2ai.net page, generated from PRIVACY.md by page2ai-docs `scripts/sync-extension-privacy.mjs` and carrying its SHA-256; `scripts/check-privacy-page.mjs` stops a publish when the page is not this PRIVACY.md. The link before, PRIVACY.md on github.com, failed the store's reachability check on the 1.7.4 and 1.7.5 submissions. On the dashboard's Privacy tab the field was `i40` on 2026-11-28 (`i64` in October): find it by its value, not its id._
 
 ---
 
@@ -287,7 +288,7 @@ https://github.com/igorsaevets/page2ai-extension/issues
 
 ### Privacy policy URL (repeat from section 3)
 ```
-https://github.com/igorsaevets/page2ai-extension/blob/main/PRIVACY.md
+https://page2ai.net/privacy/chrome-extension/
 ```
 
 ### Verified publisher (OPTIONAL)
