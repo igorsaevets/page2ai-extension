@@ -67,6 +67,11 @@ jobs:
           fi
           echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Privacy policy page serves this PRIVACY.md
+        # The store's «Privacy policy» link is https://page2ai.net/privacy/chrome-extension/ (BL-67), generated from
+        # PRIVACY.md by page2ai-docs. Stop before any upload when it does not answer 200 or carries another text.
+        run: node scripts/check-privacy-page.mjs
+
       - name: Install dependencies
         run: npm ci
 
@@ -152,6 +157,11 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Privacy policy page serves this PRIVACY.md
+        # The store's «Privacy policy» link is https://page2ai.net/privacy/chrome-extension/ (BL-67), generated from
+        # PRIVACY.md by page2ai-docs. Stop before any upload when it does not answer 200 or carries another text.
+        run: node scripts/check-privacy-page.mjs
+
       - name: Install dependencies
         run: npm ci
 
@@ -186,6 +196,11 @@ jobs:
     steps:
       - name: Checkout (for scripts/cws-v2.sh)
         uses: actions/checkout@v7
+
+      - name: Privacy policy page serves this PRIVACY.md
+        # The store's «Privacy policy» link is https://page2ai.net/privacy/chrome-extension/ (BL-67), generated from
+        # PRIVACY.md by page2ai-docs. Stop before any upload when it does not answer 200 or carries another text.
+        run: node scripts/check-privacy-page.mjs
 
       - name: Download the Chrome zip attached to the release
         id: zip
