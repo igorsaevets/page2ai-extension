@@ -37,6 +37,7 @@ export const DEFAULTS: ExtractorConfig = {
   traverseShadowDom: true,
   extractIframeSources: true,
   emitImageSrcsetCandidatesComment: false,
+  rebuildLayoutTables: true,
   typeLinkedImages: false,
   includeHiddenMeaningfulText: false,
   includeImages: true,
