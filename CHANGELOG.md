@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.7] - 2026-12-05
+
+Tables built without `<table>` come out as Markdown tables (P2A-123).
+
+### Fixed
+
+- **A table made of `<div>`s is a table in the Markdown** (P2A-123). Pages that draw a table with CSS (spinorama.org's
+  speaker and headphone rankings: a CSS grid whose items are the cells, or a stack of flex rows whose cells share their
+  column edges) came out one cell per line: the header row became a `#` heading, rank numbers became step markers, and
+  a row's values ran together on one line. Such a layout now renders as a Markdown table with its header, links kept in
+  their cells and values stacked with `<br>`; the same goes for ARIA tables (`role="table"`, `"grid"`, `"treegrid"`).
+  A layout becomes a table only when a reader would see one (three rows or more, two columns or more, cells on shared
+  column edges, short flat cells, no text outside them, and a header row: bold above rows that are not, or text above
+  a column of numbers); card grids, link grids, forms, feature rows and key-value lists render as before. The option
+  `rebuildLayoutTables` turns it off. A 300-page sweep and a new e2e suite (`.e2e/e2e-div-tables.mjs`) check both.
+
 ## [1.7.6] - 2026-11-28
 
 The tab-panel dedupe no longer cuts code blocks (P2A-102).

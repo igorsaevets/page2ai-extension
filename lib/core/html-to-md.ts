@@ -17,6 +17,8 @@ import {
   sanitizeFormFieldValue,
   stripOuterBlankLines,
 } from './utils';
+import { detectDivTable, mayBeDivTable } from './div-table';
+import type { DivTable } from './div-table';
 import {
   collectAnchorText,
   findEnclosingHref,
@@ -504,6 +506,77 @@ export const renderTable = (table: HTMLTableElement, depth: number): string[] =>
   nr.slice(1).forEach((r) => lines.push(`${pfx}| ${r.join(' | ')} |`));
   lines.push('');
   return lines;
+};
+
+// A table built without <table> (P2A-123; what counts as one: div-table.ts). Each cell renders through the inline
+// renderer, so a link keeps its target and a bold value stays bold; a line break inside a cell becomes <br>.
+const toTableCell = (md: string): string =>
+  md.replace(/ /g, ' ').replace(/\\?\|/g, '\\|').replace(/\r?\n/g, '<br>').replace(/[ \t]+/g, ' ').trim();
+
+// Elements whose rendering wraps their content (a link keeps its target, bold stays bold): never split inside them.
+const CELL_INLINE_WRAPPERS = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'CODE', 'BUTTON']);
+
+// The lines of a cell as a reader sees them: a <br> or a block box starts a new line (renderInlineNodes joins
+// those with a space; spinorama.org stacks one value per review with <br>).
+const cellLines = (ctx: ExtractContext, el: Element, level = 0): string[] => {
+  const out: string[] = [];
+  let run: Node[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    const t = renderInlineNodes(ctx, run);
+    if (t) out.push(t);
+    run = [];
+  };
+  for (const n of el.childNodes) {
+    if (n.nodeType === Node.ELEMENT_NODE) {
+      const e = n as HTMLElement;
+      if (e.tagName === 'BR') {
+        flush();
+        continue;
+      }
+      if (isSkippable(e, ctx.config) || (!ctx.config.includeHiddenMeaningfulText && !isContentVisible(e))) continue;
+      const d = getCachedComputedStyle(e).display;
+      const block = !d.startsWith('inline') && d !== 'contents';
+      if (level < 6 && !CELL_INLINE_WRAPPERS.has(e.tagName) && (block || e.querySelector('br'))) {
+        flush();
+        out.push(...cellLines(ctx, e, level + 1));
+        continue;
+      }
+    }
+    run.push(n);
+  }
+  flush();
+  return out;
+};
+
+const renderCell = (ctx: ExtractContext, els: Element[]): string =>
+  els
+    .flatMap((e) => (CELL_INLINE_WRAPPERS.has(e.tagName) ? [renderInlineNodes(ctx, [e])] : cellLines(ctx, e)))
+    .map(toTableCell)
+    .filter(Boolean)
+    .join('<br>');
+
+export const renderDivTable = (ctx: ExtractContext, t: DivTable, depth: number): string[] => {
+  const pfx = INDENT.repeat(depth);
+  const grid = t.rows
+    .map((r) =>
+      r.flatMap((c) => [renderCell(ctx, c.els), ...Array<string>(Math.max(0, c.span - 1)).fill('')]),
+    )
+    .filter((r, i) => (t.header && i === 0) || r.some(Boolean));
+  let width = t.columns;
+  for (const r of grid) width = Math.max(width, r.length);
+  for (const r of grid) while (r.length < width) r.push('');
+  // A header cell's own bold is the header's: «**Name**» prints as «Name».
+  const head = t.header ? grid.shift()!.map((h) => h.replace(/^\*\*(.+)\*\*$/, '$1')) : Array<string>(width).fill('');
+  if (!grid.length) return [];
+  return [
+    '',
+    `${pfx}<!-- AI: TABLE FROM LAYOUT: ${t.kind}, ${grid.length} rows x ${width} columns -->`,
+    `${pfx}| ${head.join(' | ')} |`,
+    `${pfx}| ${head.map(() => '---').join(' | ')} |`,
+    ...grid.map((r) => `${pfx}| ${r.join(' | ')} |`),
+    '',
+  ];
 };
 
 // --- Code block metadata extraction (v1.1) ---
@@ -1087,6 +1160,14 @@ export const renderNode = (
     const t = cleanInline(el.textContent || '');
     if (t) lines.push(`${pfx}[Badge: ${esc(ctx, t)}]`);
     return lines;
+  }
+  // A table built from <div>s renders as a table, not as one cell per line (P2A-123).
+  if (config.rebuildLayoutTables && mayBeDivTable(el)) {
+    const dt = detectDivTable(el);
+    if (dt) {
+      const tl = renderDivTable(ctx, dt, depth);
+      if (tl.length) return [...lines, ...tl];
+    }
   }
 
   // `role="heading"` with aria-level is a heading on any element (Search Console: <span role="heading"

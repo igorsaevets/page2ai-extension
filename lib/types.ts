@@ -73,6 +73,8 @@ export interface ExtractorConfig {
   traverseShadowDom: boolean;
   extractIframeSources: boolean;
   emitImageSrcsetCandidatesComment: boolean;
+  // Tables built from <div>s (ARIA roles, a CSS grid, rows of flex cells) render as Markdown tables (P2A-123).
+  rebuildLayoutTables: boolean;
   typeLinkedImages: boolean;
   includeHiddenMeaningfulText: boolean;
   // The MCP tool's include_images / include_frontmatter, sent by the Agent Bridge.

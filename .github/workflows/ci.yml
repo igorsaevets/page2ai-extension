@@ -165,6 +165,12 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: xvfb-run -a node .e2e/e2e-code-blocks.mjs
+      # P2A-123: tables built without <table> (a CSS grid, rows of flex cells, ARIA roles) become Markdown tables;
+      # card grids, link grids, forms, key-value rows and misaligned rows stay as they were.
+      - name: Div-tables suite (agent script)
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: xvfb-run -a node .e2e/e2e-div-tables.mjs
       - name: Tab-panels suite, run by the agent script (never-click list in the main world)
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
