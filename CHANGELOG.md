@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.8] - 2026-12-06
+
+A heading's own anchor link and a code frame's «Terminal window» label are no longer printed (P2A-103).
+
+### Fixed
+
+- **A heading comes out alone, without its self-link** (P2A-103, the twin of @page2ai/core 0.4.29's P2A-095). Docs
+  sites put a link to the heading beside it so a reader can copy the section's address; the extension printed it:
+  a `- [Section titled “…”](…#id)` list item under every Starlight heading (page2ai.net's own docs included), `[¶](…)`
+  after MkDocs and Sphinx headings, `[Permalink: …](…)` under GitHub READMEs, and the anchors of Docsy, Gatsby,
+  Nextra, AnchorJS and Bootstrap. As in core, the sign is the link's target and place, not a class: a `#fragment`
+  link naming the heading (its id, the link's own id, GitHub's `user-content-` id, an empty anchor element right
+  before it, or the section or wrapper it opens), inside the heading beside its own words or right before or after
+  it. A link that holds the heading's words, a table of contents, «Back to top» and an icon link's screen-reader name
+  stay. The title dedupe now compares an H1 without its pilcrow, so MkDocs' `# Title` is not printed twice.
+- **Expressive Code's terminal frames lose the «Terminal window» label.** The screen-reader text of a frame's caption
+  was printed as a quoted line over the code and as the fence's title (`title="Install the packageTerminal window"`
+  for a titled frame). Text that is visually hidden inside the caption of a figure holding code is now left out: by
+  the utility class, as in core, or by its 1 px clipped box. A new e2e suite (`.e2e/e2e-heading-links.mjs`) runs
+  core's 33 shapes with and without the sites' CSS; 1.7.7 fails 35 of its 70 checks.
+
 ## [1.7.7] - 2026-12-05
 
 Tables built without `<table>` come out as Markdown tables (P2A-123).

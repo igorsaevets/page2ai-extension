@@ -19,6 +19,7 @@ import {
 } from './utils';
 import { detectDivTable, mayBeDivTable } from './div-table';
 import type { DivTable } from './div-table';
+import { isCodeFrameSrLabel, isHeadingSelfLink, textWithout } from './heading-links';
 import {
   collectAnchorText,
   findEnclosingHref,
@@ -137,6 +138,8 @@ export const renderInlineNodes = (
       continue;
     }
     if (isSkippable(c, config)) continue;
+    // A heading's self-link and a code frame's screen-reader label are not page text (P2A-103).
+    if (isHeadingSelfLink(c) || isCodeFrameSrLabel(c)) continue;
     if (!config.includeHiddenMeaningfulText && !isContentVisible(c)) continue;
     const tag = c.tagName;
     if (tag === 'BR') {
@@ -736,7 +739,8 @@ const extractNearbyMeta = (pre: Element): CodeBlockMeta => {
       try {
         const tEl = root.querySelector(CODE_TITLE_SELECTORS) as HTMLElement | null;
         if (tEl) {
-          const txt = cleanInline(tEl.textContent || '');
+          // Expressive Code's «Terminal window» label is not the frame's title (P2A-103).
+          const txt = isCodeFrameSrLabel(tEl) ? '' : cleanInline(textWithout(tEl, isCodeFrameSrLabel));
           if (txt && txt.length <= 200) {
             if (normalizeLang(txt, true) !== lang || !lang) {
               title = txt;
@@ -749,7 +753,7 @@ const extractNearbyMeta = (pre: Element): CodeBlockMeta => {
     if (!title && parent.tagName === 'FIGURE') {
       const cap = parent.querySelector(':scope > figcaption');
       if (cap) {
-        const txt = cleanInline(cap.textContent || '');
+        const txt = isCodeFrameSrLabel(cap) ? '' : cleanInline(textWithout(cap, isCodeFrameSrLabel));
         if (txt && txt.length <= 200) title = txt;
       }
     }
@@ -1011,6 +1015,8 @@ export const renderNode = (
     return lines;
   }
   if (isSkippable(el, config)) return lines;
+  // Starlight's and GitHub's self-link stands beside the heading, not in it, and came out as a list item (P2A-103).
+  if (isHeadingSelfLink(el) || isCodeFrameSrLabel(el)) return lines;
   if (!config.includeHiddenMeaningfulText && !isContentVisible(el)) return lines;
   if (opts.skipCapturedTabPanels && ctx.state.capturedTabPanelElements.has(el)) {
     lines.push('', '<!-- AI: TAB PANEL ORIGINAL LOCATION SKIPPED -->', '');
@@ -1185,7 +1191,8 @@ export const renderNode = (
       // page is content and always renders.
       let skipAsTitleDup = false;
       if (ctx.state.pendingTitleDedupe) {
-        skipAsTitleDup = cleanInline(el.textContent || '') === ctx.state.pendingTitleDedupe;
+        // The heading's name without its self-link: MkDocs' `<h1>Title<a href="#title">¶</a></h1>` is «Title».
+        skipAsTitleDup = cleanInline(textWithout(el, isHeadingSelfLink)) === ctx.state.pendingTitleDedupe;
         ctx.state.pendingTitleDedupe = '';
       }
       if (!skipAsTitleDup) {
