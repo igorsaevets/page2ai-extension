@@ -18,6 +18,8 @@
 
 **[免费添加到 Chrome](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno)** · [文档（英文）](https://page2ai.net/) · [在线转换器](https://page2ai.net/convert/) · [给 AI 智能体用的 MCP 服务器](https://page2ai.net/mcp/)
 
+如果 Page2AI 对你有帮助，欢迎给本仓库点个 ★ Star，让更多人找到它。
+
 <br>
 
 <img src="assets/store/screenshot-2-openwebui-tools-1280x800.png" width="720" alt="Page2AI 弹窗在一个文档页面上：Extract Markdown（提取）、Copy（复制）、Download .md（下载），以及带 YAML 前置元数据的 Markdown 预览">

@@ -256,9 +256,26 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   border-top: 1px solid var(--border);
   padding-top: 8px;
   margin-top: 2px;
+}
+
+/* BL-69: the GitHub link sits at the right edge; the bridge status stays beside its switch. */
+.footer-link {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-dim);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.footer-link:hover,
+.footer-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 .bridge-toggle {
@@ -281,6 +298,10 @@ select:focus-visible {
 .bridge-status {
   font-size: 10px;
   color: var(--text-dim);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bridge-status[data-state='connected'] {

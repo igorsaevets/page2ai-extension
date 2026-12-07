@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.10] - 2026-12-07
+
+The popup links to Page2AI's source on GitHub.
+
+### Added
+
+- **A «★ GitHub» link at the right of the popup's footer** (BL-69). It opens
+  https://github.com/igorsaevets/page2ai-extension in a new tab. It is plain HTML: the extension stores nothing for
+  it, counts nothing and sends nothing; the page loads only when you click it. The bridge status now sits beside its
+  switch and is cut with an ellipsis if a long label meets a narrow footer.
+- The README asks once, near the top, for a star on GitHub; no reward is offered for one.
+- Tests: `.e2e/e2e-popup.mjs` checks the link's address, new tab and `noopener`, and that it stays inside the footer
+  on one line beside the longest bridge status.
+
 ## [1.7.9] - 2026-12-07
 
 The YAML frontmatter reads back as the page's text when a title or another field holds a backslash or a control

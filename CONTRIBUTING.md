@@ -30,7 +30,7 @@ E2E tests run against a real Chrome instance via puppeteer-core:
 ```powershell
 npm i --no-save puppeteer-core@25.3.0
 node .e2e/e2e-smoke.mjs   # 36 checks: injection + frontmatter + tabs + colspan + blockquote
-node .e2e/e2e-popup.mjs   # 11 checks: full popup UX
+node .e2e/e2e-popup.mjs   # 13 checks: full popup UX, the footer link
 ```
 
 ## PR checklist
