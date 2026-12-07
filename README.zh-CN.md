@@ -11,12 +11,12 @@
 免费开源的 Chrome 扩展（插件），适用于 ChatGPT、Claude、DeepSeek、Kimi、通义千问、Gemini、Cursor、Obsidian 和 RAG 知识库。
 全部在浏览器本地运行：无需账号，没有服务器，没有遥测。MIT 许可证。
 
-[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/dlpaaijcnbbmlfeohlphjpnbbcnomnno?logo=googlechrome&logoColor=white&label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno)
+[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/dlpaaijcnbbmlfeohlphjpnbbcnomnno?logo=googlechrome&logoColor=white&label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno?utm_source=page2ai-extension&utm_medium=readme-zh)
 [![License MIT](https://img.shields.io/badge/License-MIT-4f46e5.svg)](LICENSE)
 [![Build](https://github.com/igorsaevets/page2ai-extension/actions/workflows/build.yml/badge.svg)](https://github.com/igorsaevets/page2ai-extension/actions/workflows/build.yml)
 [![GitHub stars](https://img.shields.io/github/stars/igorsaevets/page2ai-extension?style=social)](https://github.com/igorsaevets/page2ai-extension/stargazers)
 
-**[免费添加到 Chrome](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno)** · [文档（英文）](https://page2ai.net/) · [在线转换器](https://page2ai.net/convert/) · [给 AI 智能体用的 MCP 服务器](https://page2ai.net/mcp/)
+**[免费添加到 Chrome](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno?utm_source=page2ai-extension&utm_medium=readme-zh)** · [文档（英文）](https://page2ai.net/?utm_source=page2ai-extension&utm_medium=readme-zh) · [在线转换器](https://page2ai.net/convert/?utm_source=page2ai-extension&utm_medium=readme-zh) · [给 AI 智能体用的 MCP 服务器](https://page2ai.net/mcp/?utm_source=page2ai-extension&utm_medium=readme-zh)
 
 如果 Page2AI 对你有帮助，欢迎给本仓库点个 ★ Star，让更多人找到它。
 
@@ -73,11 +73,11 @@ Page2AI 只提取真正的内容，连隐藏标签页里的代码也一起抓取
 
 ## 安装
 
-适用于 Chrome、Edge、Brave、Arc、Vivaldi 以及其他基于 Chromium 的浏览器。各种安装方式的详细步骤见 [安装指南（英文）](https://page2ai.net/install/)。
+适用于 Chrome、Edge、Brave、Arc、Vivaldi 以及其他基于 Chromium 的浏览器。各种安装方式的详细步骤见 [安装指南（英文）](https://page2ai.net/install/?utm_source=page2ai-extension&utm_medium=readme-zh)。
 
 ### Chrome 网上应用店（推荐）
 
-**[在 Chrome 网上应用店安装 Page2AI](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno)**：点一下即可安装，之后浏览器会自动更新。自 2026-07-30 起上架。
+**[在 Chrome 网上应用店安装 Page2AI](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno?utm_source=page2ai-extension&utm_medium=readme-zh)**：点一下即可安装，之后浏览器会自动更新。自 2026-07-30 起上架。
 
 想自己确认商店当前提供的版本，可以运行：
 
@@ -144,7 +144,7 @@ Page2AI 的转换器也有 [MCP 服务器](https://modelcontextprotocol.io) 版�
 { "mcpServers": { "page2ai": { "command": "npx", "args": ["-y", "page2ai-mcp"] } } }
 ```
 
-在你自己的电脑上运行，不经过云端，需要 Node.js 20 或更高版本。各客户端的配置方法见 [MCP 服务器文档（英文）](https://page2ai.net/mcp/)。
+在你自己的电脑上运行，不经过云端，需要 Node.js 20 或更高版本。各客户端的配置方法见 [MCP 服务器文档（英文）](https://page2ai.net/mcp/?utm_source=page2ai-extension&utm_medium=readme-zh)。
 
 **托管版（免安装）：**
 
@@ -152,7 +152,7 @@ Page2AI 的转换器也有 [MCP 服务器](https://modelcontextprotocol.io) 版�
 https://page2ai.igorsaevets.com/api/mcp
 ```
 
-任何支持填写服务器 URL 的 MCP 客户端都可以直接使用：只能访问公开网页，只支持 `url` 和 `query` 参数，每个页面最多 60 秒。ChatGPT 中的 [Page2AI 插件](https://page2ai.net/install/#chatgpt-plugin) 仍然调用之前的地址 `https://page2ai-mcp-remote.vercel.app/api/mcp`，该地址继续可用（每个页面最多 20 秒）。
+任何支持填写服务器 URL 的 MCP 客户端都可以直接使用：只能访问公开网页，只支持 `url` 和 `query` 参数，每个页面最多 60 秒。ChatGPT 中的 [Page2AI 插件](https://page2ai.net/install/?utm_source=page2ai-extension&utm_medium=readme-zh#chatgpt-plugin) 仍然调用之前的地址 `https://page2ai-mcp-remote.vercel.app/api/mcp`，该地址继续可用（每个页面最多 20 秒）。
 
 **核心程序库**，用于自建流程：
 
@@ -177,7 +177,7 @@ npm install @page2ai/core
 | 100% 本地运行，零遥测 | ✅ | ❌ | ✅ | ✅ | ✅ |
 | 最小权限（安装时不能访问任何网站；只有 Agent Bridge 会申请可选权限） | ✅ | ❌ | ❌ | ❌ | ❌ |
 
-延伸阅读（英文）：[网页转 Markdown 的 Chrome 扩展：6 种方案对比](https://page2ai.net/webpage-to-markdown-chrome-extension/) · [Page2AI 与其他转换工具的对比](https://page2ai.net/comparison/)。
+延伸阅读（英文）：[网页转 Markdown 的 Chrome 扩展：6 种方案对比](https://page2ai.net/webpage-to-markdown-chrome-extension/?utm_source=page2ai-extension&utm_medium=readme-zh) · [Page2AI 与其他转换工具的对比](https://page2ai.net/comparison/?utm_source=page2ai-extension&utm_medium=readme-zh)。
 
 ## 功能
 
@@ -214,7 +214,7 @@ Page2AI 不会把数据发送给发布者或任何第三方。
 - 只保存在你的设备上：你的偏好设置、Agent Bridge 开关和它的配对密钥（`chrome.storage.local`），以及当前标签页的上一次结果（`chrome.storage.session`，关闭浏览器时清除）。Agent Bridge 的结果不会缓存。
 - 扩展本身只读取你主动操作的那个页面（`activeTab` 手势授权）。唯一的可选例外：打开 Agent Bridge 开关后，它会在后台标签页打开你本地 MCP 服务器指定的页面，并把 Markdown 发送给你自己电脑上的这个进程，绝不会发给发布者。
 
-完整说明见 [PRIVACY.md](PRIVACY.md) 和 [隐私政策](https://page2ai.net/privacy/)（均为英文）。
+完整说明见 [PRIVACY.md](PRIVACY.md) 和 [隐私政策](https://page2ai.net/privacy/?utm_source=page2ai-extension&utm_medium=readme-zh)（均为英文）。
 
 ## 权限
 
@@ -232,7 +232,7 @@ Page2AI 不会把数据发送给发布者或任何第三方。
 
 ### 怎么把网页转换成 Markdown，发给 ChatGPT、Claude 或 DeepSeek？
 
-从 [Chrome 网上应用店](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno) 安装 Page2AI，打开网页，按 `Alt+Shift+M`（或点击工具栏图标），再点 **Extract Markdown**。Markdown 会复制到剪贴板，直接粘贴到对话框里即可。点 **Download .md** 则保存为文件。
+从 [Chrome 网上应用店](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno?utm_source=page2ai-extension&utm_medium=readme-zh) 安装 Page2AI，打开网页，按 `Alt+Shift+M`（或点击工具栏图标），再点 **Extract Markdown**。Markdown 会复制到剪贴板，直接粘贴到对话框里即可。点 **Download .md** 则保存为文件。
 
 ### Page2AI 免费吗？
 
