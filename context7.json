@@ -1,0 +1,23 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Page2AI Chrome Extension",
+  "description": "Page2AI is a Chrome extension that converts the page in the current tab to clean Markdown for LLMs, as the browser renders it and with the user's sign-ins. This repository holds the extension, its Agent Bridge for the Page2AI MCP server, and the agent script: the same extractor as a page script for browser automation tools.",
+  "excludeFolders": [".github", "assets", "entrypoints"],
+  "excludeFiles": [
+    "CHANGELOG.md",
+    "CODE_OF_CONDUCT.md",
+    "LICENSE.md",
+    "CHROMEWEBSTORE.md",
+    "CONTRIBUTING.md",
+    "PRIVACY.md",
+    "SECURITY.md",
+    "SUPPORT.md",
+    "README.zh-CN.md"
+  ],
+  "rules": [
+    "Install the extension from the Chrome Web Store, item ID dlpaaijcnbbmlfeohlphjpnbbcnomnno.",
+    "Agent Bridge needs extension 1.6.0 or later: turn it on in the popup and put the key it shows into PAGE2AI_BRIDGE_KEY of a local page2ai-mcp server; that server then reads pages in this browser.",
+    "The agent script (agent/README.md) is the extension's extractor as a plain page script for browser automation tools; build it with `npm ci` and `npm run build:agent`.",
+    "The extension converts only the page itself: it never reads a site's llms.txt or a Markdown copy of the page."
+  ]
+}
