@@ -11,12 +11,12 @@
 A free, open-source Chrome extension for ChatGPT, Claude, Gemini, DeepSeek, Cursor, Obsidian and RAG pipelines.
 It runs in your browser: no account, no server, no telemetry. MIT.
 
-[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/dlpaaijcnbbmlfeohlphjpnbbcnomnno?logo=googlechrome&logoColor=white&label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno)
+[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/dlpaaijcnbbmlfeohlphjpnbbcnomnno?logo=googlechrome&logoColor=white&label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno?utm_source=page2ai-extension&utm_medium=readme)
 [![License MIT](https://img.shields.io/badge/License-MIT-4f46e5.svg)](LICENSE)
 [![Build](https://github.com/igorsaevets/page2ai-extension/actions/workflows/build.yml/badge.svg)](https://github.com/igorsaevets/page2ai-extension/actions/workflows/build.yml)
 [![GitHub stars](https://img.shields.io/github/stars/igorsaevets/page2ai-extension?style=social)](https://github.com/igorsaevets/page2ai-extension/stargazers)
 
-**[Add to Chrome — free](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno)** · [Docs](https://page2ai.net/) · [Online converter](https://page2ai.net/convert/) · [MCP server for AI agents](https://page2ai.net/mcp/)
+**[Add to Chrome — free](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno?utm_source=page2ai-extension&utm_medium=readme)** · [Docs](https://page2ai.net/?utm_source=page2ai-extension&utm_medium=readme) · [Online converter](https://page2ai.net/convert/?utm_source=page2ai-extension&utm_medium=readme) · [MCP server for AI agents](https://page2ai.net/mcp/?utm_source=page2ai-extension&utm_medium=readme)
 
 If Page2AI is useful to you, ★ star this repository: stars help other people find it.
 
@@ -71,11 +71,11 @@ Page2AI grabs the actual content. It captures hidden tabs. It outputs Markdown w
 
 ## Install
 
-Works in Chrome, Edge, Brave, Arc, Vivaldi, and other Chromium browsers. Every surface, step by step: [install guide](https://page2ai.net/install/).
+Works in Chrome, Edge, Brave, Arc, Vivaldi, and other Chromium browsers. Every surface, step by step: [install guide](https://page2ai.net/install/?utm_source=page2ai-extension&utm_medium=readme).
 
 ### Chrome Web Store (recommended)
 
-**[Page2AI on the Chrome Web Store](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno)**: one click, and the browser keeps it updated. Listed since 2026-07-30.
+**[Page2AI on the Chrome Web Store](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno?utm_source=page2ai-extension&utm_medium=readme)**: one click, and the browser keeps it updated. Listed since 2026-07-30.
 
 To check what the store serves without trusting this README:
 
@@ -138,7 +138,7 @@ The Page2AI converter is also available as an [MCP server](https://modelcontextp
 { "mcpServers": { "page2ai": { "command": "npx", "args": ["-y", "page2ai-mcp"] } } }
 ```
 
-Your machine, no cloud, Node.js 20 or later. Every client: [MCP server docs](https://page2ai.net/mcp/).
+Your machine, no cloud, Node.js 20 or later. Every client: [MCP server docs](https://page2ai.net/mcp/?utm_source=page2ai-extension&utm_medium=readme).
 
 **Hosted (zero install):**
 
@@ -146,7 +146,7 @@ Your machine, no cloud, Node.js 20 or later. Every client: [MCP server docs](htt
 https://page2ai.igorsaevets.com/api/mcp
 ```
 
-Point any MCP client that takes a server URL at it: public pages only, `url` and `query` only, at most 60 s per page. The [Page2AI plugin in ChatGPT](https://page2ai.net/install/#chatgpt-plugin) still calls the earlier address, `https://page2ai-mcp-remote.vercel.app/api/mcp`, which keeps answering (at most 20 s per page there).
+Point any MCP client that takes a server URL at it: public pages only, `url` and `query` only, at most 60 s per page. The [Page2AI plugin in ChatGPT](https://page2ai.net/install/?utm_source=page2ai-extension&utm_medium=readme#chatgpt-plugin) still calls the earlier address, `https://page2ai-mcp-remote.vercel.app/api/mcp`, which keeps answering (at most 20 s per page there).
 
 **Core library** for custom pipelines:
 
@@ -171,7 +171,7 @@ Source and docs: [page2ai-mcp](https://github.com/igorsaevets/page2ai-mcp) | [pa
 | 100% local, zero telemetry | ✅ | ❌ | ✅ | ✅ | ✅ |
 | Minimum permissions (no site access at install; optional access only for the Agent Bridge) | ✅ | ❌ | ❌ | ❌ | ❌ |
 
-Longer reads: [Webpage to Markdown Chrome extension: 6 options compared](https://page2ai.net/webpage-to-markdown-chrome-extension/) · [how Page2AI compares to other converters](https://page2ai.net/comparison/).
+Longer reads: [Webpage to Markdown Chrome extension: 6 options compared](https://page2ai.net/webpage-to-markdown-chrome-extension/?utm_source=page2ai-extension&utm_medium=readme) · [how Page2AI compares to other converters](https://page2ai.net/comparison/?utm_source=page2ai-extension&utm_medium=readme).
 
 ## Features
 
@@ -208,7 +208,7 @@ Page2AI does not send data to the publisher or to any third party.
 - Stored on your device only: your preferences, the bridge switch and its pairing key (`chrome.storage.local`), and the current tab's last result (`chrome.storage.session`, cleared when the browser closes). Bridge results are not cached.
 - By itself, the extension reads only the page you explicitly acted on (`activeTab` gesture). The one opt-in exception: with the Agent Bridge switch on, it opens pages your own local MCP server names in background tabs and sends their Markdown to that process on your own machine — never to the publisher.
 
-Full details in [PRIVACY.md](PRIVACY.md) and the [privacy policy](https://page2ai.net/privacy/).
+Full details in [PRIVACY.md](PRIVACY.md) and the [privacy policy](https://page2ai.net/privacy/?utm_source=page2ai-extension&utm_medium=readme).
 
 ## Permissions
 
@@ -226,7 +226,7 @@ No `host_permissions` in the package, and no `<all_urls>` at install: Page2AI ca
 
 ### How do I convert a web page to Markdown for ChatGPT or Claude?
 
-Install Page2AI from the [Chrome Web Store](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno), open the page, press `Alt+Shift+M` (or click the toolbar icon) and click **Extract Markdown**. The Markdown is copied to your clipboard; paste it into the chat. **Download .md** saves it as a file instead.
+Install Page2AI from the [Chrome Web Store](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno?utm_source=page2ai-extension&utm_medium=readme), open the page, press `Alt+Shift+M` (or click the toolbar icon) and click **Extract Markdown**. The Markdown is copied to your clipboard; paste it into the chat. **Download .md** saves it as a file instead.
 
 ### Is Page2AI free?
 
