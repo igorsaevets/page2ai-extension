@@ -56,6 +56,11 @@ jobs:
       - name: Update reload unit test
         run: node scripts/update-reload.test.mjs
 
+      # Every frontmatter value goes through lib/core/yaml-scalar.ts: written as @page2ai/core 0.4.36 writes it,
+      # and nothing a YAML parser refuses raw or reads as a line break is left raw, for every code point (P2A-126).
+      - name: Frontmatter writer unit test
+        run: node scripts/yaml-scalar.test.mjs
+
       - name: Build (Chrome MV3)
         run: npm run build
       - name: The built worker reloads into an update
@@ -92,8 +97,9 @@ jobs:
       # @page2ai/mcp is the other end of the Agent Bridge suite: the published
       # server, so the test speaks the wire protocol users get (0.6: page2ai-bridge/2,
       # the key; the suite also plays a program that took port 3025 without it).
-      - name: Install puppeteer-core and @page2ai/mcp
-        run: npm i --no-save puppeteer-core @page2ai/mcp@0.6
+      # yaml parses the frontmatter the extractor writes, as YAML 1.2 and 1.1 (the frontmatter suite).
+      - name: Install puppeteer-core, @page2ai/mcp and yaml
+        run: npm i --no-save puppeteer-core @page2ai/mcp@0.6 yaml@2.9.1
 
       - name: Install Chrome
         uses: browser-actions/setup-chrome@v2
@@ -177,6 +183,12 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: xvfb-run -a node .e2e/e2e-heading-links.mjs
+      # P2A-126: the frontmatter parses as YAML 1.2 and 1.1 and reads back as the page's values when they hold
+      # backslashes, quotes and control characters, in the normal export and in the export after a crash.
+      - name: Frontmatter suite (agent script)
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: xvfb-run -a node .e2e/e2e-frontmatter.mjs
       - name: Tab-panels suite, run by the agent script (never-click list in the main world)
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
