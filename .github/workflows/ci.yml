@@ -195,6 +195,13 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: xvfb-run -a node .e2e/e2e-frontmatter.mjs
+      # P2A-088: content in open shadow roots comes out where the page shows it (the flat tree): links in list items,
+      # text in paragraphs, headings, cells, link and button labels; slots in their order, fallback and hidden slots;
+      # custom elements holding blocks in list items; the same shapes in light DOM as the control.
+      - name: Shadow-DOM suite (agent script)
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: xvfb-run -a node .e2e/e2e-shadow-dom.mjs
       - name: Tab-panels suite, run by the agent script (never-click list in the main world)
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
