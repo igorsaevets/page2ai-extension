@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.9] - 2026-12-07
+
+The YAML frontmatter reads back as the page's text when a title or another field holds a backslash or a control
+character (P2A-126).
+
+### Fixed
+
+- **Frontmatter values are written as YAML parsers read them** (P2A-126, the extension's half of @page2ai/core
+  0.4.36). Only `"` was escaped inside the double-quoted values, so a title such as `C:\Users\Igor`, a regex or a LaTeX
+  fragment made a block YAML parsers refuse (`\U` starts an 8-digit escape, `\q` is no escape at all), a title ending
+  in `\` escaped its own closing quote, and `C:\temp\new` parsed as a tab and a line feed. Control characters in a
+  title or a description (set by a page's script, or in a `<meta>` tag) were written raw, and PyYAML refuses them.
+  Every value now goes through core's writer: the title, the description, the OpenGraph, Twitter and article fields,
+  the tags, the page's address (the URL parser keeps a backslash in the query) and the frontmatter of the export after
+  a crash, which escaped nothing in the address and only `"` in the error message. `\` and `"` are escaped, a line
+  feed, carriage return and tab are written `\n`, `\r`, `\t`, the other control characters, U+2028, U+2029, the
+  byte-order mark, U+FFFE and U+FFFF as 4-digit unicode escapes, and a lone surrogate as U+FFFD; each value is also a
+  JSON string. Ordinary values are written as before. A program that took the text between the quotes as it stood
+  now sees `\\` for each backslash: read the block as YAML, or each value as JSON.
+- Tests: `scripts/yaml-scalar.test.mjs` pins core 0.4.36's output for 91 inputs and checks every code point; the new
+  e2e suite `.e2e/e2e-frontmatter.mjs` parses the frontmatter of ten fixture pages, the export after a crash among
+  them, as YAML 1.2 and 1.1 and compares each field with the page; 1.7.8 fails it.
+
 ## [1.7.8] - 2026-12-06
 
 A heading's own anchor link and a code frame's «Terminal window» label are no longer printed (P2A-103).
