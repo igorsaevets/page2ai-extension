@@ -64,9 +64,17 @@ async function launch(headless) {
   return puppeteer.launch({
     executablePath: chromePath,
     headless,
-    pipe: true,
+    // As in e2e-smoke.mjs: the pipe transport dies on GitHub's Linux runners with «Target.setDiscoverTargets:
+    // Target closed» once an extension is loaded (T365: this suite's first CI run), so only Windows keeps it.
+    pipe: process.platform === 'win32',
     enableExtensions: [EXT_PATH],
-    args: ['--no-first-run'],
+    args: [
+      '--no-first-run',
+      '--disable-features=ChromeWhatsNewUI',
+      // CI containers run as root without a usable /dev/shm; both flags are no-ops on a developer machine.
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+    ],
   });
 }
 
