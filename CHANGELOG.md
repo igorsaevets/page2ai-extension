@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.11] - 2026-12-07
+
+Content in web components' open shadow roots comes out where the page shows it (P2A-088).
+
+### Fixed
+
+- **Links and text inside open shadow roots are no longer lost** (P2A-088). The extractor reads the flat tree, the
+  tree Chrome renders: a shadow host shows its shadow root, and a `<slot>` shows the nodes assigned to it, or its own
+  children (the fallback) when nothing is assigned. Before, the inline pass (list items, paragraphs, headings, table
+  cells, `<dt>`/`<dd>`, the label of a link or a button) read only light-DOM children, so a menu built as
+  `<li><x-item>` with its links in shadow roots printed an empty NAVIGATION block, and a block appended the shadow
+  root after the host's light children, so slotted content came before the shadow text around it and a slot's
+  unshown fallback was printed.
+- A slot hidden by `display: none` or `hidden` hides what it carries, as on the page, and a light child that no slot
+  takes is left out (Chrome does not show it). MDN's closed header menus sit in such a slot: an MDN article page gives
+  117 fewer menu links, the same as any closed panel. Collapsed sections of the Spectrum Web Components sidenav are
+  left out the same way, and its open sections now sit in the NAVIGATION block, once each (1.7.10 printed them after
+  the main content, some twice, and left the block empty).
+- **A custom element that holds a paragraph, a code block or another block inside a list item is walked like a
+  `<div>` wrapper** (part of P2A-100): a `<devsite-code><pre>` in a numbered step (Google's developer documentation)
+  keeps its code as a fenced block under the bullet instead of one line, and Starlight's file tree in a step keeps its
+  directories. A custom element with a `role` is still printed as a button, tab or combobox. A `<pre>` inside a
+  `<span>` in a list item is still folded into the item's line (P2A-100 stays open for it).
+
+Measured old (1.7.10) against new: 26 synthetic shapes, of which 1.7.10 passes the 8 controls; 315 saved pages, 2
+changed (the MDN menus and the Starlight file tree), none unexplained; live pages, each build in its own load and
+1.7.10 loaded twice for the page's own noise: the Home Assistant demo's sidebar links get their labels, Material
+Web's site navigation appears, Shoelace's and Lit's dialog buttons and links get their labels, Wikipedia and
+example.com are unchanged. 3,000 list items with shadow links take 1.19-1.22 s instead of 1.04-1.15 s with twice the
+text; a plain list of the same size and a 12-level chain of slots take the same time as before. A closed shadow root
+(`mode: 'closed'`) is still not readable from the page.
+
+### Added
+
+- Tests: `.e2e/e2e-shadow-dom.mjs`, run in CI: the shapes above with light-DOM twins as the control.
+
 ## [1.7.10] - 2026-12-07
 
 The popup links to Page2AI's source on GitHub.

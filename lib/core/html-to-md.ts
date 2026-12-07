@@ -23,6 +23,8 @@ import { isCodeFrameSrLabel, isHeadingSelfLink, textWithout } from './heading-li
 import {
   collectAnchorText,
   findEnclosingHref,
+  flatChildNodes,
+  hasShadowContent,
   findFirstImgInAnchor,
   getAriaHeadingLevel,
   getAttributeName,
@@ -112,7 +114,13 @@ export const renderInlineChildren = (
   el: Element,
   skipTags?: Set<string>,
   level = 0,
-): string => renderInlineNodes(ctx, el.childNodes, skipTags, level);
+): string =>
+  renderInlineNodes(
+    ctx,
+    flatChildNodes(el, ctx.config.traverseShadowDom, ctx.config.includeHiddenMeaningfulText),
+    skipTags,
+    level,
+  );
 
 export const renderInlineNodes = (
   ctx: ExtractContext,
@@ -310,6 +318,22 @@ const LI_BLOCK_TAGS = new Set([
 // a feed or a sidebar of cards would otherwise put a heading per item into the page's outline.
 const LI_PARA_RE = /^(?:P|H[1-6])$/;
 
+// A custom element (its name has a hyphen) or a shadow host is a wrapper like a <div> when what it shows holds block
+// structure: its light content, or its shadow root's (P2A-088: a step component's paragraph and code block went
+// onto the bullet line, or were lost from a shadow root). One with a role is left to the inline renderer, which
+// prints a button, tab or combobox as such. A block two shadow roots down is not looked for.
+const isItemWrapper = (ctx: ExtractContext, c: Element): boolean => {
+  if (LI_CONTAINER_TAGS.has(c.tagName)) {
+    if (c.querySelector(LI_BLOCK_CONTENT)) return true;
+  } else if (!c.tagName.includes('-') || c.hasAttribute('role')) {
+    return false;
+  } else if (c.querySelector(LI_BLOCK_CONTENT)) {
+    return true;
+  }
+  const sr = ctx.config.traverseShadowDom ? c.shadowRoot : null;
+  return Boolean(sr && sr.querySelector(LI_BLOCK_CONTENT));
+};
+
 // A wrapper whose walk would skip what renderNode does for it: an aria-hidden note, a captured tab or dropdown
 // panel's marker, a math container. Those go to renderNode whole.
 const isPlainItemContainer = (ctx: ExtractContext, c: Element, opts: ResolvedRenderOptions): boolean =>
@@ -351,10 +375,10 @@ const renderItemFlow = (
       flush();
       const p = renderInlineChildren(ctx, c);
       if (p) segs.push({ kind: 'para', lines: p.split('\n') });
-    } else if (LI_CONTAINER_TAGS.has(t) && c.querySelector(LI_BLOCK_CONTENT)) {
+    } else if (isItemWrapper(ctx, c)) {
       flush();
       if (level < 40 && isPlainItemContainer(ctx, c, opts)) {
-        renderItemFlow(ctx, c.childNodes, depth, opts, segs, level + 1);
+        renderItemFlow(ctx, flatChildNodes(c, config.traverseShadowDom, config.includeHiddenMeaningfulText), depth, opts, segs, level + 1);
       } else {
         segs.push({ kind: 'block', lines: renderNode(ctx, c, 0, opts) });
       }
@@ -463,7 +487,7 @@ export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: nu
 
 // --- Table rendering (Section 29) ---
 
-export const renderTable = (table: HTMLTableElement, depth: number): string[] => {
+export const renderTable = (table: HTMLTableElement, depth: number, flat = true): string[] => {
   const lines: string[] = [];
   const pfx = INDENT.repeat(depth);
   const cap = table.querySelector(':scope > caption');
@@ -487,7 +511,9 @@ export const renderTable = (table: HTMLTableElement, depth: number): string[] =>
   const rd = ar
     .map((tr) =>
       [...tr.querySelectorAll<HTMLElement>(':scope > th, :scope > td')].flatMap((c) => {
-        const text = escapeMdTableCell(c.innerText || c.textContent || '');
+        // innerText does not read a shadow root or what a slot shows (P2A-088): such a cell takes its visible text.
+        const raw = flat && hasShadowContent(c) ? getVisibleLabelText(c) : c.innerText || c.textContent || '';
+        const text = escapeMdTableCell(raw);
         const cs = Math.min(parseInt(c.getAttribute('colspan') || '1', 10) || 1, 20);
         const cells = [text];
         for (let i = 1; i < cs; i++) cells.push('');
@@ -530,7 +556,7 @@ const cellLines = (ctx: ExtractContext, el: Element, level = 0): string[] => {
     if (t) out.push(t);
     run = [];
   };
-  for (const n of el.childNodes) {
+  for (const n of flatChildNodes(el, ctx.config.traverseShadowDom, ctx.config.includeHiddenMeaningfulText)) {
     if (n.nodeType === Node.ELEMENT_NODE) {
       const e = n as HTMLElement;
       if (e.tagName === 'BR') {
@@ -1031,6 +1057,9 @@ export const renderNode = (
     return lines;
   }
   const pfx = INDENT.repeat(depth);
+  // The children the page shows (P2A-088): a shadow root's in place of the host's own, a slot's assigned nodes.
+  const kids = (): Iterable<Node> =>
+    flatChildNodes(el, config.traverseShadowDom, config.includeHiddenMeaningfulText);
   const importanceNote = getElementImportanceNote(ctx, el);
   const ariaHiddenNote = getAriaHiddenVisualNote(ctx, el);
   const stepNote = getStepNumberNote(ctx, el);
@@ -1134,7 +1163,9 @@ export const renderNode = (
   }
   if (tag === 'DL') {
     lines.push('');
-    for (const c of el.children) {
+    for (const n of kids()) {
+      if (n.nodeType !== Node.ELEMENT_NODE) continue;
+      const c = n as Element;
       if (c.tagName === 'DT') {
         const t = renderInlineChildren(ctx, c);
         if (t) lines.push(`${pfx}**${t}**`);
@@ -1148,7 +1179,7 @@ export const renderNode = (
   }
   if (tag === 'FIGURE') {
     lines.push('');
-    for (const c of el.childNodes) {
+    for (const c of kids()) {
       if (c.nodeType === Node.ELEMENT_NODE && (c as Element).tagName === 'FIGCAPTION') {
         const ct = renderInlineChildren(ctx, c as Element);
         if (ct) lines.push(`${pfx}> *${ct}*`);
@@ -1157,9 +1188,6 @@ export const renderNode = (
       }
     }
     lines.push('');
-    if (config.traverseShadowDom && el.shadowRoot) {
-      for (const c of el.shadowRoot.childNodes) lines.push(...renderNode(ctx, c, depth, opts));
-    }
     return lines;
   }
   if (isBadge(ctx, el)) {
@@ -1307,7 +1335,7 @@ export const renderNode = (
   } else if (tag === 'FORM') {
     return renderForm(ctx, el as HTMLFormElement, depth);
   } else if (tag === 'TABLE') {
-    return renderTable(el as HTMLTableElement, depth);
+    return renderTable(el as HTMLTableElement, depth, config.traverseShadowDom);
   } else if (tag === 'LI') {
     const parentTag = el.parentElement ? el.parentElement.tagName : '';
     const listType = opts.listType || (parentTag === 'OL' ? 'ol' : 'ul');
@@ -1316,7 +1344,7 @@ export const renderNode = (
     const marker = listType === 'ol' ? `${opts.listIndex || 1}.` : '-';
     const incPB = pseudoB && !isRedundantListPseudoMarker(pseudoB, listType);
     const segs: ItemSegment[] = [];
-    renderItemFlow(ctx, el.childNodes, depth, opts, segs);
+    renderItemFlow(ctx, kids(), depth, opts, segs);
     // Pseudo-element text joins the item's first and last text, as it did when the item was one line.
     const textual = segs.filter((s) => s.kind === 'text' || s.kind === 'para');
     if (incPB) {
@@ -1336,7 +1364,10 @@ export const renderNode = (
     }
     lines.push(...item.lines);
   } else if (tag === 'UL' || tag === 'OL') {
-    const lis = [...el.children].filter((c) => c.tagName === 'LI');
+    // A list component's shadow <ul> shows the items slotted into it.
+    const lis = [...kids()].filter(
+      (c): c is Element => c.nodeType === Node.ELEMENT_NODE && (c as Element).tagName === 'LI',
+    );
     for (let i = 0; i < lis.length; i++) {
       lines.push(
         ...renderNode(ctx, lis[i]!, depth, {
@@ -1348,7 +1379,7 @@ export const renderNode = (
     }
   } else if (tag === 'BLOCKQUOTE') {
     const inner: string[] = [];
-    for (const c of el.childNodes) inner.push(...renderNode(ctx, c, depth, opts));
+    for (const c of kids()) inner.push(...renderNode(ctx, c, depth, opts));
     const joined = inner.join('\n');
     if (joined.trim()) {
       lines.push('');
@@ -1362,7 +1393,7 @@ export const renderNode = (
         cleanInline(se.textContent || 'Expandable details')
       : 'Expandable details';
     lines.push('', `<!-- AI: DETAILS START: ${st} -->`, `**Details:** ${st}`, '');
-    for (const c of el.childNodes) {
+    for (const c of kids()) {
       if (c.nodeType === Node.ELEMENT_NODE && (c as Element).tagName === 'SUMMARY') continue;
       lines.push(...renderNode(ctx, c, depth, opts));
     }
@@ -1398,14 +1429,12 @@ export const renderNode = (
         }
       }
       if (!renderedAtomic) {
-        for (const c of el.childNodes) lines.push(...renderNode(ctx, c, depth, opts));
+        for (const c of kids()) lines.push(...renderNode(ctx, c, depth, opts));
       }
     }
   }
 
-  if (config.traverseShadowDom && el.shadowRoot) {
-    for (const c of el.shadowRoot.childNodes) lines.push(...renderNode(ctx, c, depth, opts));
-  }
+  // A shadow root is not appended after the host any more: every walk above reads the flat tree (P2A-088).
   if (opts.includeRegionMarkers) {
     if (tag === 'NAV') lines.push('', '<!-- AI: NAVIGATION END -->', '');
     if (tag === 'MAIN') lines.push('', '<!-- AI: MAIN CONTENT END -->', '');

@@ -241,6 +241,65 @@ export const queryAllDeep = (
   return r;
 };
 
+// The children of a node as the browser renders them: the flat tree (CSS Scoping 1). A shadow host shows its
+// shadow root's children, not its own; a <slot> shows the nodes assigned to it, or its own children (the
+// fallback) when none are, and is display: contents, so those take its place. A host's light child that no slot
+// takes is not rendered. Every walk of the renderers reads children through this, so content in an open shadow
+// root comes out where the page shows it: inside a list item, a paragraph, a heading, a link or a button
+// (P2A-088: the inline pass read light children only, and a block appended the shadow root after them, so a
+// slotted child came before the shadow content around it and an unshown fallback was printed). A closed shadow
+// root is not reachable from the page (`shadowRoot` is null): its host's light children stay what is read.
+const isSlotElement = (n: Node): boolean =>
+  n.nodeType === Node.ELEMENT_NODE &&
+  (n as Element).localName === 'slot' &&
+  typeof (n as HTMLSlotElement).assignedNodes === 'function';
+
+const pushFlat = (n: Node, out: Node[], keepHidden: boolean, depth: number): void => {
+  // A slot assigned into another component's slot is followed to the nodes it carries (assignedNodes with
+  // flatten); 16 levels is far past any real nesting.
+  if (depth < 16 && isSlotElement(n)) {
+    // A slot that is not shown (display: none, hidden) does not show what is assigned to it either.
+    if (!keepHidden && !isContentVisible(n)) return;
+    const a = (n as HTMLSlotElement).assignedNodes();
+    for (const c of a.length ? a : n.childNodes) pushFlat(c, out, keepHidden, depth + 1);
+    return;
+  }
+  out.push(n);
+};
+
+export const flatChildNodes = (
+  n: Node,
+  traverseShadowDom = true,
+  keepHidden = false,
+): Iterable<Node> => {
+  if (!traverseShadowDom) return n.childNodes;
+  const sr = n.nodeType === Node.ELEMENT_NODE ? (n as Element).shadowRoot : null;
+  const base = sr ? sr.childNodes : n.childNodes;
+  let slot = false;
+  for (const c of base) {
+    if (isSlotElement(c)) {
+      slot = true;
+      break;
+    }
+  }
+  if (!slot) return base;
+  const out: Node[] = [];
+  for (const c of base) pushFlat(c, out, keepHidden, 0);
+  return out;
+};
+
+// Whether the flat tree under `el` holds a shadow host or a slot, the parts that innerText and textContent do not
+// read (Chrome's innerText walks the node tree: T288 measured 36 characters of body.innerText on a page that
+// showed 30 links from shadow roots).
+export const hasShadowContent = (el: Element): boolean => {
+  if (el.shadowRoot) return true;
+  const w = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if ((n as Element).shadowRoot || isSlotElement(n)) return true;
+  }
+  return false;
+};
+
 // --- DOM helpers (Section 20) ---
 
 // An <article> replaces the container only when it dominates the container's
@@ -424,7 +483,8 @@ const LABEL_SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG
 export const getVisibleLabelText = (root: Element): string => {
   let out = '';
   const walk = (n: Node, depth: number): void => {
-    for (const c of n.childNodes) {
+    // The flat tree: a label in a shadow root names the control (P2A-088).
+    for (const c of flatChildNodes(n)) {
       if (c.nodeType === Node.TEXT_NODE) {
         // An icon's glyph is not part of the label (P2A-063): `help_outline`, U+E152.
         if (!isIconText(c)) out += c.textContent || '';
@@ -752,7 +812,8 @@ export const isAnchorContentOnlyImage = (a: Element): boolean => {
 
 export const collectAnchorText = (el: Element): string => {
   const parts: string[] = [];
-  for (const c of el.childNodes) {
+  // The flat tree: a label kept in a custom element's shadow root names the link (P2A-088).
+  for (const c of flatChildNodes(el)) {
     if (c.nodeType === Node.TEXT_NODE) {
       // An icon's glyph is not part of the link text: `home Overview` was printed for «Overview» (P2A-063).
       if (isIconText(c)) continue;
