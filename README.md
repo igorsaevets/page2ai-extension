@@ -18,6 +18,8 @@ It runs in your browser: no account, no server, no telemetry. MIT.
 
 **[Add to Chrome — free](https://chromewebstore.google.com/detail/dlpaaijcnbbmlfeohlphjpnbbcnomnno)** · [Docs](https://page2ai.net/) · [Online converter](https://page2ai.net/convert/) · [MCP server for AI agents](https://page2ai.net/mcp/)
 
+If Page2AI is useful to you, ★ star this repository: stars help other people find it.
+
 <br>
 
 <img src="assets/store/screenshot-2-openwebui-tools-1280x800.png" width="720" alt="Page2AI popup on a documentation page: Extract Markdown, Copy, Download .md, and a Markdown preview with YAML frontmatter">
