@@ -7,6 +7,7 @@ import {
   BRIDGE_ORIGINS,
   OPTIONS_GLOBAL_KEY,
   STEP_INJECT_ERROR,
+  isPdfType,
   resultCacheKey,
   type BridgeKeyMessage,
   type BridgeStatusMessage,
@@ -65,19 +66,22 @@ const startExtraction = async ({ tabId, options }: ExtractRequestMessage): Promi
   // cannot pass args, and this cheap call also validates that the page is
   // injectable (chrome://, Web Store etc. reject here). Options must stay
   // JSON-serializable — never pass RegExp overrides through this path.
-  await browser.scripting.executeScript({
+  // The call also reports the document's type: a tab that shows a PDF in Chrome's viewer gets the PDF reader (1.7.12).
+  const [staged] = await browser.scripting.executeScript({
     target: { tabId },
     func: (key: string, opts: unknown) => {
       (globalThis as Record<string, unknown>)[key] = opts;
+      return document.contentType;
     },
     args: [OPTIONS_GLOBAL_KEY, options],
   });
+  const file = isPdfType(staged?.result) ? '/pdf-extractor.js' : '/extractor.js';
 
   // Fire the actual extraction WITHOUT awaiting it: executeScript resolves only
   // after the injected script's promise settles, which can take tens of seconds
   // on tab-heavy pages. Results arrive via runtime messages instead.
   void browser.scripting
-    .executeScript({ target: { tabId }, files: ['/extractor.js'] })
+    .executeScript({ target: { tabId }, files: [file] })
     .catch((e) => {
       const msg: ProgressMessage = {
         type: 'PAGE2AI_PROGRESS',

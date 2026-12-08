@@ -183,6 +183,12 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: xvfb-run -a node .e2e/e2e-div-tables.mjs
+      # P2A-098 (1.7.12): a PDF tab is read into core's PDF Markdown (markers, printed labels, escaped lines,
+      # pdf_* frontmatter) from the popup and the bridge's sequence; a scan is refused with core's code.
+      - name: PDF suite
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: xvfb-run -a node .e2e/e2e-pdf.mjs
       # P2A-103: a heading's self-link (Starlight, MkDocs, Sphinx, GitHub and 11 more) and Expressive Code's
       # «Terminal window» label are left out; core's 33 shapes of P2A-095, with and without the sites' CSS.
       - name: Heading-links suite (agent script)

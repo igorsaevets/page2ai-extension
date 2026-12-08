@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.12] - 2026-12-08
+
+A tab that shows a PDF is read: its text layer comes out as the same Markdown the Page2AI MCP server writes (P2A-098).
+
+### Added
+
+- **PDFs open in Chrome's viewer are read** (P2A-098), from the popup and through the Agent Bridge, at any address
+  (`/report.pdf`, or `arxiv.org/pdf/<id>` with no `.pdf`). Chrome's PDF viewer lets no extension read what it shows,
+  so the extractor fetches the tab's own address again from inside the tab: the same file, with the same cookies as
+  the viewer's request, usually from the browser's cache. pdf.js (the build inside unpdf 3.0.0) reads the text
+  layer in the tab; nothing leaves the browser.
+- The Markdown is `@page2ai/core` 0.5.1's PDF Markdown: one `<!-- page N -->` comment per page (with the printed page
+  label, `(printed iv)`, when the PDF has one), each line trimmed and escaped where it would start Markdown structure,
+  and `extractor_source: "pdf"`, `pdf_reader`, `pdf_pages`, `pdf_pages_read` in the frontmatter. On 10 real PDFs (2 to
+  207 pages: court opinions, a Federal Register rule, an arXiv paper, USCIS and CFR pages) the body is byte for byte
+  the server's; the 207-page rule reads in about a second.
+- Limits are the server's: 32 MiB, 500 pages, 2,000,000 characters, 20 seconds of reading; a capped read says which
+  pages were left out. A PDF without a text layer (a scan), with a user password, or broken is refused with the
+  reason, and nothing is copied; the Agent Bridge answers such a PDF with an error, so the MCP server reads it itself.
+- The PDF reader is a separate script (`pdf-extractor.js`, 1.4 MB) that only a PDF tab loads; the HTML extractor is
+  unchanged. pdf.js's Apache-2.0 license and unpdf's MIT license ship in `licenses/`. No new permission.
+
+### Fixed
+
+- **A click on a PDF tab no longer copies an empty page as a success.** Until 1.7.11 the extractor read the viewer's
+  empty host page: after a 6-second wait the popup reported «Done» with 846 characters of frontmatter and an empty
+  body, rated quality OK, and the Agent Bridge answered that the page had no text.
+
 ## [1.7.11] - 2026-12-07
 
 Content in web components' open shadow roots comes out where the page shows it (P2A-088).

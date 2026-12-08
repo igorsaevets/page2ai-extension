@@ -14,6 +14,7 @@ import {
   type BridgeProblem,
   type StagedOptions,
   BRIDGE_ORIGINS,
+  isPdfType,
 } from './messages';
 import type { ExtractResult } from './types';
 
@@ -252,6 +253,10 @@ export class BridgeClient {
     } else if (this.isRestrictedUrl(tabUrl)) {
       this.sendError(pending.requestId, 'RESTRICTED_URL',
         `The page moved to ${this.safeHostname(tabUrl)}, which the Agent Bridge does not read`);
+    } else if (result.status === 'refused') {
+      // A PDF the browser does not turn into Markdown (1.7.12): the server may read it itself.
+      this.sendError(pending.requestId, 'EXTRACTION_FAILED',
+        `The PDF in the browser was not read (${result.error?.name ?? 'pdf'}: ${result.error?.message ?? 'no reason given'})`);
     } else if (result.status === 'fallback-after-crash') {
       // The plain-text fallback is not the page's Markdown: the server reads the page itself.
       this.sendError(pending.requestId, 'EXTRACTION_FAILED',
@@ -577,7 +582,8 @@ export class BridgeClient {
         target: { tabId },
         func: (key: string, opts: unknown) => {
           (globalThis as Record<string, unknown>)[key] = opts;
-          return location.href;
+          // 1.7.12: the type too, so a PDF in Chrome's viewer gets the PDF reader.
+          return { href: location.href, type: document.contentType };
         },
         // The agent's include_images / include_frontmatter (ignored before 1.6.0), and the
         // run id the result must carry to answer this request.
@@ -592,7 +598,8 @@ export class BridgeClient {
       });
       const pending = this.pending.get(tabId);
       if (!pending) return;
-      const docUrl = typeof staged?.result === 'string' ? staged.result : landed;
+      const docUrl = typeof staged?.result?.href === 'string' ? staged.result.href : landed;
+      const file = isPdfType(staged?.result?.type) ? '/pdf-extractor.js' : '/extractor.js';
       // The call ran, so the site access is there; what is left is the URL itself.
       if (this.isRestrictedUrl(docUrl)) {
         clearTimeout(pending.timer);
@@ -607,7 +614,7 @@ export class BridgeClient {
       void browser.scripting
         .executeScript({
           target: pending.documentId ? { tabId, documentIds: [pending.documentId] } : { tabId },
-          files: ['/extractor.js'],
+          files: [file],
         })
         .catch((e) => {
           if (this.pending.has(tabId)) {

@@ -2,7 +2,7 @@
   "name": "page2ai-extension",
   "description": "Convert any webpage to clean, AI-ready Markdown. Chrome extension. 100% local, open source.",
   "private": true,
-  "version": "1.7.11",
+  "version": "1.7.12",
   "type": "module",
   "author": "Igor Saevets, AI Expert and Entrepreneur",
   "license": "MIT",
@@ -38,6 +38,7 @@
   "devDependencies": {
     "sharp": "^0.35.5",
     "typescript": "^5.9.3",
+    "unpdf": "3.0.0",
     "vite": "^8.3.8",
     "wxt": "^0.21.5"
   }

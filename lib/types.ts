@@ -357,7 +357,9 @@ export interface QualityReport {
   codeGroupTablists: number;
 }
 
-export type ExtractStatus = 'ok' | 'fallback-after-crash';
+// 'refused' (1.7.12): a PDF the extension does not turn into Markdown (a scan, a password, over a cap); `error` names
+// core's code and the reason, and there is no Markdown.
+export type ExtractStatus = 'ok' | 'fallback-after-crash' | 'refused';
 
 export interface ExtractResult {
   status: ExtractStatus;
@@ -368,5 +370,7 @@ export interface ExtractResult {
   spaReadiness?: SpaReadinessReport;
   tabsCaptured: number;
   dropdownsCaptured: number;
+  /** A PDF read from the tab (1.7.12): its page count and the pages read. */
+  pdf?: { pages: number; pagesRead: string };
   error?: { name: string; message: string };
 }

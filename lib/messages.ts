@@ -111,3 +111,7 @@ export const RUNNING_GLOBAL_KEY = '__page2aiRunning';
 /** Progress steps with special popup handling. */
 export const STEP_BUSY = 'busy';
 export const STEP_INJECT_ERROR = 'inject-error';
+
+/** A document type Chrome shows in its PDF viewer (1.7.12: such a tab gets /pdf-extractor.js, not /extractor.js). */
+export const isPdfType = (contentType: unknown): boolean =>
+  typeof contentType === 'string' && /^application\/(?:x-)?pdf$/i.test(contentType.trim());
