@@ -45,7 +45,7 @@ globalThis.browser = {
   },
   scripting: {
     executeScript: async (d) => {
-      calls.push({ op: d.files ? 'files' : 'func', target: d.target, args: d.args });
+      calls.push({ op: d.files ? 'files' : 'func', target: d.target, args: d.args, files: d.files });
       return d.files ? [{ frameId: 0, documentId: staged?.documentId }] : [staged];
     },
   },
@@ -102,7 +102,7 @@ check('public hosts pass', over.length === 0, over.join(' '));
 
 // ── 2. the tab holds another document by the time the extractor would go in ──
 let id = await convert('https://public.example/start',
-  { documentId: 'DOC-PRIVATE', frameId: 0, result: 'http://127.0.0.1:8080/admin' });
+  { documentId: 'DOC-PRIVATE', frameId: 0, result: { href: 'http://127.0.0.1:8080/admin', type: 'text/html' } });
 check('a page that moved to a private address after the check: refused',
   sent.some((m) => m.type === 'error' && m.id === id && m.code === 'RESTRICTED_URL'), JSON.stringify(sent));
 check('... and the extractor never went in', !filesCall(), JSON.stringify(calls));
@@ -110,7 +110,7 @@ check('... and the tab was closed', calls.some((c) => c.op === 'remove' && c.id 
 
 // ── 3. the extractor goes into the document that was checked, not "the tab" ──
 id = await convert('https://public.example/start',
-  { documentId: 'DOC-A', frameId: 0, result: 'https://public.example/start' });
+  { documentId: 'DOC-A', frameId: 0, result: { href: 'https://public.example/start', type: 'text/html' } });
 check('the extractor is pinned to the checked document',
   JSON.stringify(filesCall()?.target?.documentIds) === '["DOC-A"]', JSON.stringify(filesCall()?.target));
 check('... and nothing was refused', !sent.some((m) => m.type === 'error'), JSON.stringify(sent));
@@ -123,13 +123,13 @@ check('a result sent by another document: refused, not returned',
 
 // ── 5. the normal path still returns the page ─────────────────────────────
 id = await convert('https://public.example/start',
-  { documentId: 'DOC-A', frameId: 0, result: 'https://public.example/start' });
+  { documentId: 'DOC-A', frameId: 0, result: { href: 'https://public.example/start', type: 'text/html' } });
 client.onResult(TAB, RESULT, 'https://public.example/start', 'DOC-A', stagedRun());
 check('the checked document\'s result is returned',
   sent.some((m) => m.type === 'result' && m.id === id && m.markdown === RESULT.markdown), JSON.stringify(sent));
 
 // ── 6. a browser without documentId (Chrome < 106) keeps the old target ───
-id = await convert('https://public.example/start', { frameId: 0, result: 'https://public.example/start' });
+id = await convert('https://public.example/start', { frameId: 0, result: { href: 'https://public.example/start', type: 'text/html' } });
 check('no documentId: the tab target, as before', filesCall() && !('documentIds' in filesCall().target),
   JSON.stringify(filesCall()?.target));
 client.onResult(TAB, RESULT, 'https://public.example/start', undefined, stagedRun());
@@ -137,7 +137,7 @@ check('... and its result is returned', sent.some((m) => m.type === 'result' && 
 
 // ── 7. T178: a run the user starts from the popup in a bridge tab is the user's ──
 id = await convert('https://public.example/start',
-  { documentId: 'DOC-A', frameId: 0, result: 'https://public.example/start' });
+  { documentId: 'DOC-A', frameId: 0, result: { href: 'https://public.example/start', type: 'text/html' } });
 const run = stagedRun();
 check('the options call stages a run id for this request', typeof run === 'string' && run.length >= 16, String(run));
 check('the bridge owns its tab until the request is answered',
@@ -156,7 +156,7 @@ check('... after which the tab is no longer the bridge\'s', typeof client.ownsTa
 // ── 8. T178: a crashed or blank extraction is not the page ────────────────
 const answer = async (result) => {
   const rid = await convert('https://public.example/start',
-    { documentId: 'DOC-A', frameId: 0, result: 'https://public.example/start' });
+    { documentId: 'DOC-A', frameId: 0, result: { href: 'https://public.example/start', type: 'text/html' } });
   client.onResult(TAB, result, 'https://public.example/start', 'DOC-A', stagedRun());
   return sent.find((m) => m.id === rid);
 };
@@ -198,6 +198,16 @@ tabsGet = async (tid) => ({ id: tid, status: 'complete', url: landedUrl });
 const forLoading = sent.filter((m) => m.id === 'req-loading');
 check('a request answered while its tab loads gets no second message',
   forLoading.length === 1 && forLoading[0].code === 'EXTRACTION_FAILED', JSON.stringify(forLoading));
+
+// ── 1.7.12: the options call names the document's type; a PDF gets the PDF reader, other pages the HTML one ──
+await convert('https://public.example/start',
+  { documentId: 'DOC-PDF', frameId: 0, result: { href: 'https://public.example/start', type: 'application/pdf' } });
+check('a document of type application/pdf gets /pdf-extractor.js', filesCall()?.files?.[0] === '/pdf-extractor.js', JSON.stringify(calls));
+await convert('https://public.example/start',
+  { documentId: 'DOC-HTML', frameId: 0, result: { href: 'https://public.example/start', type: 'text/html' } });
+check('a document of type text/html gets /extractor.js', filesCall()?.files?.[0] === '/extractor.js', JSON.stringify(calls));
+for (const p of client.pending.values()) clearTimeout(p.timer);
+client.pending.clear();
 
 // A result that never came would leave its timeout running.
 for (const p of client.pending.values()) clearTimeout(p.timer);

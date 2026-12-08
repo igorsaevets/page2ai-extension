@@ -97,7 +97,9 @@ const formatChars = (n: number): string =>
   n >= 10_000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 
 const describeResult = (r: ExtractResult): string => {
-  const parts = [`profile: ${r.profile}`, `${formatChars(r.markdown.length)} chars`];
+  const parts = r.pdf
+    ? [`PDF: pages ${r.pdf.pagesRead} of ${r.pdf.pages}`, `${formatChars(r.markdown.length)} chars`]
+    : [`profile: ${r.profile}`, `${formatChars(r.markdown.length)} chars`];
   if (r.tabsCaptured) parts.push(`${r.tabsCaptured} tabs`);
   if (r.dropdownsCaptured) parts.push(`${r.dropdownsCaptured} dropdowns`);
   if (r.quality) parts.push(`quality: ${r.quality.ratioStatus} (${r.quality.ratio.toFixed(2)})`);
@@ -131,6 +133,12 @@ const showResult = (result: ExtractResult, opts: { fromCache?: boolean } = {}): 
     void browser.action.setBadgeText({ tabId: activeTabId, text: '' }).catch(() => undefined);
   }
 
+  if (result.status === 'refused') {
+    // A PDF the extension does not read (1.7.12): the reason, nothing to copy.
+    el.result.hidden = true;
+    setStatus(`Not read: ${result.error?.message ?? 'this PDF'}`, 'error');
+    return;
+  }
   if (result.status === 'fallback-after-crash') {
     const detail = result.error ? ` (${result.error.name}: ${result.error.message})` : '';
     setStatus(
@@ -149,7 +157,7 @@ const showResult = (result: ExtractResult, opts: { fromCache?: boolean } = {}): 
 const onFreshResult = async (result: ExtractResult): Promise<void> => {
   setExtracting(false);
   showResult(result);
-  if (result.status === 'fallback-after-crash' || !result.markdown) return;
+  if (result.status !== 'ok' || !result.markdown) return;
   const copied = await copyMarkdown(result.markdown);
   setStatus(
     copied

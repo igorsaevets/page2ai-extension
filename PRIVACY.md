@@ -61,6 +61,12 @@ anything else that makes the browser load an address ([`scripts/build-agent.mjs`
 end-to-end test in Chrome fails if the extension or the agent script requests anything but the page
 ([`.e2e/e2e-agent.mjs`](.e2e/e2e-agent.mjs)).
 
+**One request since 1.7.12, for PDFs only: the PDF the tab shows, from the tab's own address.** Chrome's PDF viewer
+lets no extension read the document it shows, so when you extract a tab that shows a PDF, the extractor loads that same
+address again from inside the tab, as the tab itself did: the same site, the same cookies, most often answered from the
+browser's cache without reaching the site. pdf.js reads the PDF's text in the tab and nothing is sent anywhere else.
+No other address is requested, and an HTML page is still read without any request.
+
 **Versions up to 1.4.0 asked the site you were reading for a Markdown copy of the page** each time you invoked
 the extension:
 
