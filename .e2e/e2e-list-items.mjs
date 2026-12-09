@@ -9,6 +9,9 @@
 //             renders below its bullet (1.7.0 dropped a <pre> or <table> that sat directly in an <li>), and the
 //             numbering runs on.
 //  /plain   — lists with inline content only: the output these always had, line for line (the control).
+//  /nesting — P2A-026: nested lists keep the indentation a CommonMark reader needs (the content column, four spaces
+//             under `10. `), an item that opens with a list prints its marker (`- - x`), a list in a quote keeps its
+//             spaces after `>`, and a list-first item under a code block is not four spaces deeper (code).
 //  /holders — P2A-100: a <pre>, a list or a table inside a <span>, <b> or <code> in an item goes below its bullet with
 //             its lines kept, the text around it stays on the lines around it; a link, a control, a <span> holding a
 //             row of <div>s and a <span> of text keep the item's single line.
@@ -64,6 +67,18 @@ const ROUTES = {
 <li>Parent item<ul><li>Child item</li></ul></li>
 </ul>
 <ol><li>First</li><li>Second</li></ol>`),
+  // P2A-026: the indentation a CommonMark reader needs to nest a list survives the post-processing, under `10. ` too, and
+  // an item that opens with a list prints its marker.
+  '/nesting': page('Nesting items', `<ol>
+<li>Step one.</li><li>Step two.</li><li>Step three.</li><li>Step four.</li><li>Step five.</li><li>Step six.</li>
+<li>Step seven.</li><li>Step eight.</li><li>Step nine.</li><li>Step ten.<ul><li>Sub of ten</li></ul></li>
+</ol>
+<ul>
+<li>Before the empty item</li>
+<li><ul><li>Inner one</li><li>Inner two</li></ul></li>
+</ul>
+<blockquote><ul><li>Quoted item<ul><li>Quoted inner</li></ul></li></ul></blockquote>
+<ul><li>Code first<pre>deep_code()</pre><ul><li><ul><li>Deep inner</li></ul></li></ul></li></ul>`),
   // P2A-100: a block inside an inline element in an item goes below the bullet; links, controls and rows keep the line.
   '/holders': page('Holder items', `<ol>
 <li>Span step.<span><pre>span_code {
@@ -160,6 +175,17 @@ try {
   check('/blocks: two paragraphs in a wrapper stay two paragraphs', /^3\. First paragraph of step three\.\s*\n\s*\n\s*Second paragraph of step three\./m.test(b));
   check('/blocks: the numbering runs on', /^2\. Compare the plans:/m.test(b) && /^4\. Step four with a nested list$/m.test(b));
   check('/blocks: the nested list is under its item', /^4\. Step four with a nested list\n\s+- Nested one\n\s+- Nested two$/m.test(b));
+  // P2A-026: the content column of `1. ` is three: one space (1.7.13) made a separate list and dropped the rest out.
+  check('/blocks: the nested list sits at the content column', /^4\. Step four with a nested list\n {3}- Nested one\n {3}- Nested two$/m.test(b), b.slice(b.indexOf('4.'), b.indexOf('4.') + 80).replace(/\n/g, '\\n'));
+  check('/blocks: the table and the second paragraph stay in their items',
+    /^ {3}\| Plan \| Price \|$/m.test(b) && /^ {3}Second paragraph of step three\.$/m.test(b), b.slice(b.indexOf('2.'), b.indexOf('2.') + 120).replace(/\n/g, '\\n'));
+
+  const n = await extract('/nesting');
+  const shown = (s) => n.slice(n.indexOf(s), n.indexOf(s) + 90).replace(/\n/g, '\\n');
+  check('/nesting: under `10. ` the nested list is four spaces in', /^10\. Step ten\.\n {4}- Sub of ten$/m.test(n), shown('10.'));
+  check('/nesting: an item that opens with a list prints its marker', /^- Before the empty item\n- - Inner one\n {3}- Inner two$/m.test(n), shown('- Before'));
+  check('/nesting: a list in a quote keeps its spaces after `>`', /^> - Quoted item\n> {4}- Quoted inner$/m.test(n), shown('> - Quoted'));
+  check('/nesting: a list-first item under a code block is a list, not code', /^ {3}- - Deep inner$/m.test(n), shown('deep_code'));
 
   const p = await extract('/plain');
   const want = [
@@ -174,7 +200,7 @@ try {
   const miss = want.filter((l) => !lines.includes(l));
   // 1.7.0 printed the third line as «- Wrapped inline link only» (the <div> through textContent): the link is new.
   check('/plain: inline-only items print as one line each (a <div> wrapper keeps its link)', miss.length === 0, miss.join(' | '));
-  check('/plain: the child item follows its parent', /^- Parent item\n\s+- Child item$/m.test(p));
+  check('/plain: the child item follows its parent', /^- Parent item\n {3}- Child item$/m.test(p), p.slice(p.indexOf('- Parent'), p.indexOf('- Parent') + 40).replace(/\n/g, '\\n'));
 
   const h = await extract('/holders');
   const hf = fences(h);
@@ -186,7 +212,7 @@ try {
   check('/holders: a <pre> in a <code> is a fence', hf.includes('code_code {\n  four: 4\n}'), show('4. Code'));
   check('/holders: the text around the block stays on the lines around it',
     /^5\. Run this command$/m.test(h) && hf.includes('inline_code {\n  five: 5\n}') && /^\s+then check the result\.$/m.test(h), show('5. Run'));
-  check('/holders: a list in a <span> goes under its item, one entry per line', /^6\. List step\.\n\s+- Span sub one\n\s+- Span sub two$/m.test(h), show('6. List'));
+  check('/holders: a list in a <span> goes under its item, one entry per line', /^6\. List step\.\n {3}- Span sub one\n {3}- Span sub two$/m.test(h), show('6. List'));
   check('/holders: a table in a <span> keeps its rows', /\|\s*Key\s*\|\s*Val\s*\|/.test(h) && /\|\s*k1\s*\|\s*v1\s*\|/.test(h), show('7. Table'));
   check('/holders: a link holding a <pre> keeps the item one line',
     h.includes('- Link card [card\\_code](https://example.com/card)') && !hf.includes('card_code'), show('- Link'));

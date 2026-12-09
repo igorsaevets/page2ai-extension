@@ -423,7 +423,11 @@ const renderItemFlow = (
 // The first line of the item's content goes on the bullet line (a bare `-` under a line of text would be a setext
 // underline); a block opened there continues at the exact content column, so a fence strips nothing from its
 // code. Every later paragraph or block is set off by a blank line and indented to at least INDENT, the depth a
-// nested list already uses. A nested list keeps the lines renderNode gave it.
+// nested list already uses. A nested list keeps the lines renderNode gave it (one INDENT deeper than the item), moved
+// to the content column under a wider marker: under `10. ` three spaces are not enough for a CommonMark reader to nest
+// it (P2A-026; @page2ai/core and turndown indent by the marker's width too). An item that opens with a list puts the
+// list's first line on its marker line (`- - a`, as core writes it): until 1.7.13 such an item printed no marker, and
+// its list nested under the item before it, or under nothing.
 const emitListItem = (
   segs: ItemSegment[],
   pfx: string,
@@ -431,11 +435,20 @@ const emitListItem = (
 ): { lines: string[]; markerAt: number } => {
   const exact = pfx + ' '.repeat(marker.length + 1);
   const cont = pfx + ' '.repeat(Math.max(INDENT.length, marker.length + 1));
+  const shift = ' '.repeat(cont.length - pfx.length - INDENT.length);
   const out: string[] = [];
   let markerAt = -1;
   for (const s of segs) {
     if (s.kind === 'list') {
-      out.push(...s.lines);
+      const lines = shift ? s.lines.map((l) => (l ? shift + l : l)) : s.lines;
+      const k = markerAt < 0 ? lines.findIndex((l) => l.trim()) : -1;
+      if (k < 0) {
+        out.push(...lines);
+        continue;
+      }
+      out.push(`${pfx}${marker} ${lines[k]!.trimStart()}`);
+      markerAt = out.length - 1;
+      out.push(...lines.slice(k + 1));
       continue;
     }
     const lines = s.lines.join('\n').split('\n');
