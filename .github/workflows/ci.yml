@@ -169,6 +169,12 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: xvfb-run -a node .e2e/e2e-list-items.mjs
+      # P2A-133, P2A-134: blocks inside a <dd> keep their shape, <div> groups and notes in a <dl> are printed, a <pre>
+      # whose first <code> is not the block's own prints its whole text; text-only definitions keep their lines.
+      - name: Definition-lists suite (agent script)
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: xvfb-run -a node .e2e/e2e-definition-lists.mjs
       # P2A-063..P2A-067, P2A-069: icon fonts, text nobody sees, listboxes, ARIA headings, <a> without href, the
       # quality ratio; sr-only labels, visible aria-hidden text and collapsed panels as controls.
       - name: App-interface suite (agent script)
