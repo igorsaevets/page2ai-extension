@@ -9,6 +9,9 @@
 //             renders below its bullet (1.7.0 dropped a <pre> or <table> that sat directly in an <li>), and the
 //             numbering runs on.
 //  /plain   — lists with inline content only: the output these always had, line for line (the control).
+//  /holders — P2A-100: a <pre>, a list or a table inside a <span>, <b> or <code> in an item goes below its bullet with
+//             its lines kept, the text around it stays on the lines around it; a link, a control, a <span> holding a
+//             row of <div>s and a <span> of text keep the item's single line.
 //
 // Run:  npm i --no-save puppeteer-core
 //       npm run build:agent
@@ -61,7 +64,38 @@ const ROUTES = {
 <li>Parent item<ul><li>Child item</li></ul></li>
 </ul>
 <ol><li>First</li><li>Second</li></ol>`),
+  // P2A-100: a block inside an inline element in an item goes below the bullet; links, controls and rows keep the line.
+  '/holders': page('Holder items', `<ol>
+<li>Span step.<span><pre>span_code {
+  one: 1
+}</pre></span></li>
+<li>Nested step.<span><span><div><pre>nested_code {
+  two: 2
+}</pre></div></span></span></li>
+<li>Bold step.<b><pre>bold_code {
+  three: 3
+}</pre></b></li>
+<li>Code step.<code><pre>code_code {
+  four: 4
+}</pre></code></li>
+<li>Run this<span> command <pre>inline_code {
+  five: 5
+}</pre> then</span> check the result.</li>
+<li>List step.<span><ul><li>Span sub one</li><li>Span sub two</li></ul></span></li>
+<li>Table step.<span><table><tr><th>Key</th><th>Val</th></tr><tr><td>k1</td><td>v1</td></tr></table></span></li>
+</ol>
+<ul>
+<li>Link card <a href="https://example.com/card"><pre>card_code</pre></a></li>
+<li>Button <span role="button">Copy <pre>button_code</pre></span></li>
+<li><span class="row"><div>Icon</div><div>Row text</div></span></li>
+<li>Plain <span>span text</span> item</li>
+</ul>`),
 };
+
+// The fenced blocks of a Markdown text, each with its fence's indentation taken off its lines.
+const fences = (md) =>
+  [...md.matchAll(/^( *)```[^\n]*\n([\s\S]*?)\n\1```/gm)].map((m) =>
+    m[2].split('\n').map((l) => l.slice(m[1].length)).join('\n'));
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -141,6 +175,25 @@ try {
   // 1.7.0 printed the third line as «- Wrapped inline link only» (the <div> through textContent): the link is new.
   check('/plain: inline-only items print as one line each (a <div> wrapper keeps its link)', miss.length === 0, miss.join(' | '));
   check('/plain: the child item follows its parent', /^- Parent item\n\s+- Child item$/m.test(p));
+
+  const h = await extract('/holders');
+  const hf = fences(h);
+  const show = (s) => h.slice(h.indexOf(s), h.indexOf(s) + 140).replace(/\n/g, '\\n');
+  check('/holders: a <pre> in a <span> in an item is a fence under its bullet',
+    /^1\. Span step\.$/m.test(h) && hf.includes('span_code {\n  one: 1\n}'), show('1. Span'));
+  check('/holders: a <pre> two inline levels and a <div> down is a fence', hf.includes('nested_code {\n  two: 2\n}'), show('2. Nested'));
+  check('/holders: a <pre> in a <b> is a fence', hf.includes('bold_code {\n  three: 3\n}'), show('3. Bold'));
+  check('/holders: a <pre> in a <code> is a fence', hf.includes('code_code {\n  four: 4\n}'), show('4. Code'));
+  check('/holders: the text around the block stays on the lines around it',
+    /^5\. Run this command$/m.test(h) && hf.includes('inline_code {\n  five: 5\n}') && /^\s+then check the result\.$/m.test(h), show('5. Run'));
+  check('/holders: a list in a <span> goes under its item, one entry per line', /^6\. List step\.\n\s+- Span sub one\n\s+- Span sub two$/m.test(h), show('6. List'));
+  check('/holders: a table in a <span> keeps its rows', /\|\s*Key\s*\|\s*Val\s*\|/.test(h) && /\|\s*k1\s*\|\s*v1\s*\|/.test(h), show('7. Table'));
+  check('/holders: a link holding a <pre> keeps the item one line',
+    h.includes('- Link card [card\\_code](https://example.com/card)') && !hf.includes('card_code'), show('- Link'));
+  check('/holders: a control holding a <pre> keeps the item one line',
+    /^- Button .*button_code/m.test(h) && !hf.includes('button_code'), show('- Button'));
+  check('/holders: a <span> holding a row of <div>s stays one line', h.split('\n').includes('- Icon Row text'), show('- Icon'));
+  check('/holders: a <span> holding text only is unchanged', h.split('\n').includes('- Plain span text item'), show('- Plain'));
 } catch (e) {
   check('suite ran', false, String(e?.stack || e));
 } finally {

@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.13] - 2026-12-09
+
+A code block, a list or a table that a page wraps in a `<span>` (or another inline element) inside a list item keeps
+its shape (P2A-100).
+
+### Fixed
+
+- **A block inside an inline element in a list item goes below the bullet** (P2A-100). A `<span>`, `<b>`, `<code>`,
+  `<font>` or another inline element that holds a `<pre>`, a list, a table, a quote or a definition list was printed
+  through the inline renderer: a code sample's lines were joined with spaces and lost their indentation, and a nested
+  list or a table became one line of words. The item now takes such an element's children in place, the way Chrome
+  breaks a line around a block inside an inline box: the text before and after the block stays on the lines around
+  it, and the block goes below the bullet. A link, a button, a label, an element with a role, an icon, a badge and an
+  aria-hidden element keep the item's line, as `@page2ai/core` 0.5.2 does for its twin (P2A-099). Of 33 synthetic
+  code shapes, 9 now lose the block (21 in 1.7.12): the links, controls and aria-hidden elements that keep the line on
+  purpose, a table cell (a GFM table cell holds no code block) and a `<dd>` (P2A-133, next). On 315 saved pages the
+  output is unchanged; none of them, and none of 1,108 more saved pages, holds this shape in its main text (three hold
+  it in navigation menus, hidden or left out, unchanged too).
+- Known: emphasis around such a block is not kept: `<b>bold words <pre>…</pre></b>` prints «bold words» without `**`.
+
 ## [1.7.12] - 2026-12-08
 
 A tab that shows a PDF is read: its text layer comes out as the same Markdown the Page2AI MCP server writes (P2A-098).

@@ -343,6 +343,27 @@ const isPlainItemContainer = (ctx: ExtractContext, c: Element, opts: ResolvedRen
     (ctx.state.capturedTabPanelElements.has(c) || ctx.state.dedupSuppressedTabPanelElements.has(c))) &&
   !(opts.skipCapturedDropdownPanels && ctx.state.capturedDropdownPanelElements.has(c));
 
+// An inline element (a <span>, <b>, <code>, <font>...) that holds a code block, a list, a table, a quote or a definition
+// list cannot carry that block on the item's line: the inline renderer joins its lines with spaces (P2A-100). Chrome
+// breaks the line around such a block and keeps the element's text before and after it on the lines around it, so the
+// item flow takes the element's children in place: its text stays in the item's run and the block goes below the
+// bullet. Core 0.5.2 keeps the same blocks (P2A-099). A link, a button or a label (not in this set), an element with a
+// role (the inline renderer prints a button, tab or combobox as such) and an aria-hidden one keep the item's line, as
+// in core. A paragraph or a <div> alone does not count: a <span> holding <div>s is often one flex row in Chrome.
+const LI_INLINE_HOLDER_TAGS = new Set([
+  'ABBR', 'ACRONYM', 'B', 'BDI', 'BDO', 'BIG', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'INS', 'KBD',
+  'MARK', 'NOBR', 'OUTPUT', 'Q', 'RUBY', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRIKE', 'STRONG', 'SUB', 'SUP', 'TIME', 'TT',
+  'U', 'VAR',
+]);
+const LI_LINE_BREAKING_BLOCKS = 'pre, ul, ol, table, blockquote, dl';
+const isItemBlockHolder = (ctx: ExtractContext, c: Element): boolean => {
+  if (!LI_INLINE_HOLDER_TAGS.has(c.tagName) || c.hasAttribute('role')) return false;
+  const sr = ctx.config.traverseShadowDom ? c.shadowRoot : null;
+  if (!c.querySelector(LI_LINE_BREAKING_BLOCKS) && !(sr && sr.querySelector(LI_LINE_BREAKING_BLOCKS))) return false;
+  // An icon or a badge is printed as such by the inline renderer, whatever it holds.
+  return !isIconGlyphElement(c) && !isBadge(ctx, c);
+};
+
 const renderItemFlow = (
   ctx: ExtractContext,
   nodes: Iterable<Node>,
@@ -359,36 +380,43 @@ const renderItemFlow = (
     run = [];
     if (t) segs.push({ kind: 'text', lines: t.split('\n') });
   };
-  for (const node of nodes) {
-    if (node.nodeType !== Node.ELEMENT_NODE) {
-      run.push(node);
-      continue;
-    }
-    const c = node as HTMLElement;
-    const t = c.tagName;
-    if (isSkippable(c, config)) continue;
-    if (!config.includeHiddenMeaningfulText && !isContentVisible(c)) continue;
-    if (t === 'UL' || t === 'OL') {
-      flush();
-      segs.push({ kind: 'list', lines: renderNode(ctx, c, depth + 1, opts) });
-    } else if (LI_PARA_RE.test(t)) {
-      flush();
-      const p = renderInlineChildren(ctx, c);
-      if (p) segs.push({ kind: 'para', lines: p.split('\n') });
-    } else if (isItemWrapper(ctx, c)) {
-      flush();
-      if (level < 40 && isPlainItemContainer(ctx, c, opts)) {
-        renderItemFlow(ctx, flatChildNodes(c, config.traverseShadowDom, config.includeHiddenMeaningfulText), depth, opts, segs, level + 1);
-      } else {
-        segs.push({ kind: 'block', lines: renderNode(ctx, c, 0, opts) });
+  // A block wrapper ends the line before and after it; an inline holder's children join the run in place.
+  const walk = (list: Iterable<Node>, lvl: number): void => {
+    for (const node of list) {
+      if (node.nodeType !== Node.ELEMENT_NODE) {
+        run.push(node);
+        continue;
       }
-    } else if (LI_BLOCK_TAGS.has(t)) {
-      flush();
-      segs.push({ kind: 'block', lines: renderNode(ctx, c, 0, opts) });
-    } else {
-      run.push(c);
+      const c = node as HTMLElement;
+      const t = c.tagName;
+      if (isSkippable(c, config)) continue;
+      if (!config.includeHiddenMeaningfulText && !isContentVisible(c)) continue;
+      if (t === 'UL' || t === 'OL') {
+        flush();
+        segs.push({ kind: 'list', lines: renderNode(ctx, c, depth + 1, opts) });
+      } else if (LI_PARA_RE.test(t)) {
+        flush();
+        const p = renderInlineChildren(ctx, c);
+        if (p) segs.push({ kind: 'para', lines: p.split('\n') });
+      } else if (isItemWrapper(ctx, c)) {
+        flush();
+        if (lvl < 40 && isPlainItemContainer(ctx, c, opts)) {
+          walk(flatChildNodes(c, config.traverseShadowDom, config.includeHiddenMeaningfulText), lvl + 1);
+          flush();
+        } else {
+          segs.push({ kind: 'block', lines: renderNode(ctx, c, 0, opts) });
+        }
+      } else if (LI_BLOCK_TAGS.has(t)) {
+        flush();
+        segs.push({ kind: 'block', lines: renderNode(ctx, c, 0, opts) });
+      } else if (lvl < 40 && isItemBlockHolder(ctx, c) && isPlainItemContainer(ctx, c, opts)) {
+        walk(flatChildNodes(c, config.traverseShadowDom, config.includeHiddenMeaningfulText), lvl + 1);
+      } else {
+        run.push(c);
+      }
     }
-  }
+  };
+  walk(nodes, level);
   flush();
 };
 
