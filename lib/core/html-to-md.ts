@@ -371,6 +371,8 @@ const renderItemFlow = (
   opts: ResolvedRenderOptions,
   segs: ItemSegment[],
   level = 0,
+  // A list in an item nests one level deeper; a definition's list stays at its definition list's own level.
+  listDepth = depth + 1,
 ): void => {
   const { config } = ctx;
   let run: Node[] = [];
@@ -393,7 +395,7 @@ const renderItemFlow = (
       if (!config.includeHiddenMeaningfulText && !isContentVisible(c)) continue;
       if (t === 'UL' || t === 'OL') {
         flush();
-        segs.push({ kind: 'list', lines: renderNode(ctx, c, depth + 1, opts) });
+        segs.push({ kind: 'list', lines: renderNode(ctx, c, listDepth, opts) });
       } else if (LI_PARA_RE.test(t)) {
         flush();
         const p = renderInlineChildren(ctx, c);
@@ -471,6 +473,53 @@ const emitListItem = (
   }
   return { lines: out, markerAt };
 };
+
+// --- Definition lists (P2A-133, P2A-134) ---
+
+// A definition (<dd>) is one `: ` line under its bold term. One that holds a code block, a list, a table, a quote, a
+// definition list or a second paragraph cannot carry it there: until 1.7.14 the inline renderer joined all of it into
+// that line, so every code example of a Sphinx API page (each function is a <dl> whose <dd> holds the description and
+// the examples) came out as prose (P2A-133). Such a definition is walked like a list item's content; a definition that
+// holds only text, one paragraph or <div> rows keeps its line as before. A <div> alone does not count: a row of <div>s is
+// often one flex line (T379).
+const DD_BLOCKS = 'pre, ul, ol, table, blockquote, dl';
+const ddHoldsBlocks = (ctx: ExtractContext, dd: Element): boolean => {
+  const has = (root: Element | ShadowRoot): boolean =>
+    root.querySelector(DD_BLOCKS) !== null || root.querySelectorAll('p').length > 1;
+  const sr = ctx.config.traverseShadowDom ? dd.shadowRoot : null;
+  return has(dd) || Boolean(sr && has(sr));
+};
+
+// A definition that holds blocks. There is no definition list in CommonMark, so the blocks cannot be indented under the
+// `: ` line (four spaces make a fence or a list a code block): its first paragraph keeps the `: ` mark, and every later
+// paragraph or block follows at the definition list's own column, set off by blank lines, as @page2ai/core 0.5.2 walks
+// such a <dd>. A definition that opens with a block prints no mark: the block follows its term.
+const emitDefinition = (segs: ItemSegment[], pfx: string): string[] => {
+  const out: string[] = [];
+  for (const s of segs) {
+    const lines = s.lines.join('\n').split('\n');
+    while (lines.length && !lines[0]!.trim()) lines.shift();
+    while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
+    if (!lines.length) continue;
+    if (!out.length && (s.kind === 'text' || s.kind === 'para')) {
+      lines.forEach((l, i) => out.push(`${pfx}${i === 0 ? ': ' : '  '}${l}`));
+      continue;
+    }
+    out.push('');
+    // A list was rendered at the definition list's depth and carries its indentation; the rest gets the list's column.
+    for (const l of lines) out.push(s.kind === 'list' || !l ? l : pfx + l);
+  }
+  return out;
+};
+
+// HTML lets a <div> wrap each term with its definitions (Tailwind's description lists): until 1.7.14 the extension
+// printed only the list's own <dt> and <dd> children, so such a list came out empty (P2A-134).
+const isDtOrDd = (n: Node): n is Element =>
+  n.nodeType === Node.ELEMENT_NODE && ((n as Element).tagName === 'DT' || (n as Element).tagName === 'DD');
+const isDlGroup = (ctx: ExtractContext, n: Node): n is Element =>
+  n.nodeType === Node.ELEMENT_NODE &&
+  (n as Element).tagName === 'DIV' &&
+  [...flatChildNodes(n as Element, ctx.config.traverseShadowDom, ctx.config.includeHiddenMeaningfulText)].some(isDtOrDd);
 
 // --- Form rendering (Section 28) ---
 
@@ -720,8 +769,22 @@ interface CodeBlockMeta {
   title: string;
 }
 
+// The <code> inside a <pre> when it carries the block (the element @page2ai/core reads too), else the <pre>. A first
+// <code> that holds less than half of the <pre>'s text is not the block's own: in a Sphinx grammar block it is one
+// name inside a link, and docs.python.org's complex() production rules came out as `floatvalue` once a <pre> in a <dd>
+// reached the code renderer (T383). Two <code>s side by side (one per line, or several names in a grammar block) leave
+// the block to the <pre> as well: only the first line or name was printed.
+const codeElementOf = (pre: Element): Element => {
+  const codes = pre.querySelectorAll('code');
+  const code = codes[0];
+  if (!code) return pre;
+  for (const c of codes) if (c !== code && !code.contains(c)) return pre;
+  const own = (code.textContent || '').replace(/\s+/g, '').length;
+  return own * 2 >= (pre.textContent || '').replace(/\s+/g, '').length ? code : pre;
+};
+
 const extractNearbyMeta = (pre: Element): CodeBlockMeta => {
-  const codeEl = pre.querySelector('code') || pre;
+  const codeEl = codeElementOf(pre);
   let lang = '';
   let title = '';
 
@@ -965,14 +1028,14 @@ export const codeBlockText = (el: Element): string => {
 // --- Code block rendering (Section 30) ---
 
 export const renderCodeBlock = (ctx: ExtractContext, el: Element): string[] => {
-  const codeEl = el.querySelector('code') || el;
+  const codeEl = codeElementOf(el);
   const normCode = (t: string): string => {
     const ls = String(t || '').replace(/\u00a0/g, ' ').replace(/\r/g, '').split('\n');
     while (ls.length && ls[0]!.trim() === '') ls.shift();
     while (ls.length && ls[ls.length - 1]!.trim() === '') ls.pop();
     return ls.join('\n');
   };
-  // The <code> inside the <pre> when there is one (the element @page2ai/core reads too), else the <pre>.
+  // The <code> that carries the block, else the <pre> (codeElementOf).
   const text = normCode(codeBlockText(codeEl));
   if (!text.trim()) return [];
 
@@ -1204,18 +1267,67 @@ export const renderNode = (
   }
   if (tag === 'DL') {
     lines.push('');
+    // The terms and definitions of <div> groups join the list's own; anything else in the list (a note, a heading, bare
+    // text: browsers show it) is rendered where it stands, as core does. Until 1.7.14 both were dropped (P2A-134).
+    const seq: Node[] = [];
     for (const n of kids()) {
-      if (n.nodeType !== Node.ELEMENT_NODE) continue;
-      const c = n as Element;
-      if (c.tagName === 'DT') {
-        const t = renderInlineChildren(ctx, c);
-        if (t) lines.push(`${pfx}**${t}**`);
-      } else if (c.tagName === 'DD') {
-        const t = renderInlineChildren(ctx, c);
-        if (t) t.split('\n').forEach((l, i) => lines.push(`${pfx}${i === 0 ? ': ' : '  '}${l}`));
+      if (!isDlGroup(ctx, n)) seq.push(n);
+      else if (config.includeHiddenMeaningfulText || isContentVisible(n)) {
+        seq.push(...flatChildNodes(n, config.traverseShadowDom, config.includeHiddenMeaningfulText));
       }
     }
-    lines.push('');
+    // One blank line between a walked part and what follows; a list of text-only definitions prints what it always did.
+    const gap = (): void => {
+      if (lines[lines.length - 1] !== '') lines.push('');
+    };
+    let walked = false;
+    // Where the current group's first term was written: a definition that walks blocks puts a blank line before it.
+    let termAt = -1;
+    for (const n of seq) {
+      if (!isDtOrDd(n)) {
+        if (n.nodeType !== Node.ELEMENT_NODE && n.nodeType !== Node.TEXT_NODE) continue;
+        const r = renderNode(ctx, n, depth, opts);
+        while (r.length && !r[0]!.trim()) r.shift();
+        while (r.length && !r[r.length - 1]!.trim()) r.pop();
+        if (!r.length) continue;
+        gap();
+        lines.push(...r, '');
+        walked = true;
+        termAt = -1;
+        continue;
+      }
+      if (n.tagName === 'DT') {
+        const t = renderInlineChildren(ctx, n);
+        if (t) {
+          if (termAt < 0) termAt = lines.length;
+          lines.push(`${pfx}**${t}**`);
+        }
+        continue;
+      }
+      const at = termAt;
+      termAt = -1;
+      if (ddHoldsBlocks(ctx, n)) {
+        const segs: ItemSegment[] = [];
+        renderItemFlow(ctx, flatChildNodes(n, config.traverseShadowDom, config.includeHiddenMeaningfulText), depth, opts, segs, 0, depth);
+        const only = segs.length === 1 && (segs[0]!.kind === 'text' || segs[0]!.kind === 'para') ? segs[0]! : null;
+        // Nothing but text came out (a hidden <pre>): the definition keeps its line, as before.
+        if (only) only.lines.forEach((l, k) => lines.push(`${pfx}${k === 0 ? ': ' : '  '}${l}`));
+        else {
+          const d = emitDefinition(segs, pfx);
+          if (!d.length) continue;
+          // The term starts its own paragraph: it does not run on from the definition above it.
+          if (at > 0 && lines[at - 1] !== '') lines.splice(at, 0, '');
+          if (d[0] === '') gap();
+          lines.push(...(d[0] === '' ? d.slice(1) : d), '');
+          walked = true;
+        }
+        continue;
+      }
+      const t = renderInlineChildren(ctx, n);
+      if (t) t.split('\n').forEach((l, k) => lines.push(`${pfx}${k === 0 ? ': ' : '  '}${l}`));
+    }
+    if (walked) gap();
+    else lines.push('');
     return lines;
   }
   if (tag === 'FIGURE') {
