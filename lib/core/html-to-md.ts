@@ -358,9 +358,10 @@ const LI_INLINE_HOLDER_TAGS = new Set([
 const LI_LINE_BREAKING_BLOCKS = 'pre, ul, ol, table, blockquote, dl';
 const isItemBlockHolder = (ctx: ExtractContext, c: Element): boolean => {
   if (!LI_INLINE_HOLDER_TAGS.has(c.tagName) || c.hasAttribute('role')) return false;
-  if (c.querySelector(LI_LINE_BREAKING_BLOCKS)) return true;
   const sr = ctx.config.traverseShadowDom ? c.shadowRoot : null;
-  return Boolean(sr && sr.querySelector(LI_LINE_BREAKING_BLOCKS));
+  if (!c.querySelector(LI_LINE_BREAKING_BLOCKS) && !(sr && sr.querySelector(LI_LINE_BREAKING_BLOCKS))) return false;
+  // An icon or a badge is printed as such by the inline renderer, whatever it holds.
+  return !isIconGlyphElement(c) && !isBadge(ctx, c);
 };
 
 const renderItemFlow = (
