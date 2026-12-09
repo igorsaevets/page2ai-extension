@@ -48,6 +48,27 @@ export const createFenceTracker = (): FenceTracker => {
   };
 };
 
+// The part of a line that places it in the document: its indentation and the quote markers with the spaces after them
+// (`   `, `> `, `>    `). A CommonMark reader takes nesting from it: a list under `1. ` needs three spaces and one under
+// `- ` two (0.31.2, 5.2), and a list inside a quote keeps its spaces after the `>`. The cleanup passes keep it as the
+// renderer wrote it and collapse spaces only in the rest of the line (P2A-026: until 1.7.13 the link dedupe turned every
+// indentation into one space and the normalizer did the same after a `>`, so no nested list nested and a paragraph or a
+// table after a block in a list item fell out of the item). Each space has one place in the pattern (E-1130).
+const LINE_LEAD_RE = /^\s*(?:>\s*)*/;
+export const splitLineLead = (line: string): [string, string] => {
+  const lead = LINE_LEAD_RE.exec(line)![0];
+  return [lead, line.slice(lead.length)];
+};
+
+// Where a line the chain writes after `line` goes so that it stays in the same container: the lead, and for a list
+// item's line the item's content column (`   - a` -> five spaces), so a comment does not end the item or its list.
+const ITEM_MARKER_RE = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/;
+export const continuationPrefix = (line: string): string => {
+  const [lead, body] = splitLineLead(line);
+  const m = ITEM_MARKER_RE.exec(body);
+  return lead + (m ? ' '.repeat(m[0].length + 1) : '');
+};
+
 // Preserves leading whitespace on non-blank lines; collapses only internal runs.
 export const normalizeMarkdownPreserveCode = (text: string | null | undefined): string => {
   const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n');
@@ -76,10 +97,9 @@ export const normalizeMarkdownPreserveCode = (text: string | null | undefined): 
     }
     blankCount = 0;
 
-    const m = line.match(/^(\s*)(.*?)$/);
-    const lead = m ? m[1]! : '';
-    const rest = (m ? m[2]! : line).replace(/[ \t]+/g, ' ').trimEnd();
-    out.push(lead + rest);
+    const [lead, body] = splitLineLead(line);
+    const rest = body.replace(/[ \t]+/g, ' ').trimEnd();
+    out.push(rest ? lead + rest : lead.trimEnd());
   }
   return out.join('\n').replace(/^\n+|\n+$/g, '');
 };
@@ -112,7 +132,7 @@ export const dedupeConsecutiveDuplicateLines = (
       while (j < lines.length && lines[j]!.trim() === trimmed) j++;
       if (j - i >= threshold) {
         out.push(line);
-        out.push(`<!-- AI: collapsed ${j - i - 1} consecutive duplicate line(s) -->`);
+        out.push(`${continuationPrefix(line)}<!-- AI: collapsed ${j - i - 1} consecutive duplicate line(s) -->`);
         i = j;
         continue;
       }
@@ -160,7 +180,8 @@ export const collapseShortAdjacentLines = (
     if (allStartWithUpper) {
       buffer.forEach((s) => out.push(s));
     } else {
-      out.push(buffer.map((s) => s.trim()).join(' '));
+      // The joined line keeps the first line's indentation, so text in a list item stays in it.
+      out.push(buffer[0]!.match(/^\s*/)![0] + buffer.map((s) => s.trim()).join(' '));
     }
     buffer = [];
   };
@@ -339,15 +360,16 @@ export const dedupeAdjacentLinks = (
 
     // Also handle inline duplicates: [A](url) [A](url) on same line.
     const seen = new Set<string>();
-    const cleaned = line
-      .replace(/\[([^\]]*)\]\(([^)]+)\)/g, (match, label: string, url: string) => {
+    const [lead, body] = splitLineLead(
+      line.replace(/\[([^\]]*)\]\(([^)]+)\)/g, (match, label: string, url: string) => {
         const sig = label + '|' + url;
         if (seen.has(sig)) return '';
         seen.add(sig);
         return match;
-      })
-      .replace(/\s{2,}/g, ' ')
-      .trimEnd();
+      }),
+    );
+    const rest = body.replace(/\s{2,}/g, ' ').trimEnd();
+    const cleaned = rest ? lead + rest : lead.trimEnd();
 
     out.push(cleaned);
     prevSigs = extractLinkSigs(cleaned.trim());
@@ -390,7 +412,7 @@ export const suppressRepeatedImages = (
         if (seen === 0) {
           out.push(line);
           out.push(
-            `<!-- AI: this decorative image repeats ${srcCounts.get(src)} times; subsequent occurrences suppressed -->`,
+            `${m[1]}<!-- AI: this decorative image repeats ${srcCounts.get(src)} times; subsequent occurrences suppressed -->`,
           );
         }
         continue;
@@ -468,7 +490,7 @@ export const dedupeRepeatedBlocks = (text: string): string => {
 
       if (repeats >= 2) {
         for (let k = i; k < i + blockSize; k++) out.push(lines[k]!);
-        out.push(`<!-- AI: repeated block (${blockSize} lines × ${repeats} times) collapsed -->`);
+        out.push(`${continuationPrefix(lines[i]!)}<!-- AI: repeated block (${blockSize} lines × ${repeats} times) collapsed -->`);
         i = j;
         collapsed = true;
         break;
@@ -557,7 +579,8 @@ export const dedupeTabPanelDuplicates = (text: string): string => {
 
   const flushMatch = () => {
     if (matchBuffer.length >= 3 && matchedPanelIdx >= 0) {
-      out.push(TAB_PANEL_DEDUP_COMMENT);
+      // In place of the run, where its first line stood (a list item or a quote keeps it).
+      out.push(splitLineLead(matchBuffer[0]!)[0] + TAB_PANEL_DEDUP_COMMENT);
     } else {
       matchBuffer.forEach((l) => out.push(l));
     }

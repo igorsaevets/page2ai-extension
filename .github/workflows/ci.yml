@@ -39,6 +39,10 @@ jobs:
       - name: Markdown post-processing unit test
         run: node scripts/md-postprocess.test.mjs
 
+      # The passes keep the indentation a CommonMark reader nests by, and the spaces after a quote's `>` (P2A-026).
+      - name: Markdown indentation unit test
+        run: node scripts/md-indent.test.mjs
+
       # Every pass leaves code alone wherever its fence stands: behind a list marker or a quote's `>` (P2A-101).
       - name: Code fences in lists and quotes unit test
         run: node scripts/md-fences.test.mjs

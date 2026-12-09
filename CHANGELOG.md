@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.14] - 2026-12-09
+
+Nested lists stay nested for a Markdown reader, and a paragraph, table or list after a block in a list item stays in
+the item (P2A-026).
+
+### Fixed
+
+- The post-processing kept one space of every line's indentation: the link dedupe collapsed the leading run, and the
+  normalizer collapsed the spaces after a quote's `>`. A list under `1. ` needs three spaces and one under `- ` two
+  (CommonMark 0.31.2, 5.2), so to any CommonMark reader no nested list nested, and a paragraph or a table after a code
+  block in a step fell out of its list, which then restarted. The passes now keep the indentation and the spaces after
+  `>` as the renderer wrote them, and collapse spaces only in the rest of the line. A joined short line keeps its first
+  line's indentation; the comments the passes write (duplicate lines, repeated blocks and images, tab panel duplicates)
+  stay in the item they annotate.
+- A list nested under a marker wider than three characters (`10. ` and later) moves to the item's content column: three
+  spaces under `10. ` did not nest it. @page2ai/core and turndown indent by the marker's width too.
+- An item that opens with a list prints its marker with the list's first line (`- - a`), as core writes it. Until
+  1.7.13 such an item printed no marker: its list nested under the item before it, and one level further down a list
+  line four spaces in became code or joined the paragraph above.
+
+Measured on 35 synthetic list shapes judged by a CommonMark reader (markdown-it, each item's place against the page's
+own HTML): 33 of 35 shapes had a misplaced item on 1.7.13, 0 on 1.7.14; a build with the post-processing fix alone had
+11 (a list four spaces in read as code, items under `10. ` read as text). On 315 saved pages (1.7.13 against 1.7.14),
+the list items a CommonMark reader finds at the depth Chrome lays them out: 5,983 of 9,994 matched items (59.9%) on
+1.7.13, 10,196 of 10,197 on 1.7.14 (the one left is a menu label shared by two items); 118 pages gained, none lost, no
+new indented code block, no word changed. GitHub's SSH page had two `~/.ssh/config` blocks that a reader took for
+indented code with the fences in it: they are fences again.
+
 ## [1.7.13] - 2026-12-09
 
 A code block, a list or a table that a page wraps in a `<span>` (or another inline element) inside a list item keeps
