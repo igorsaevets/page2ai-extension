@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.15] - 2026-12-09
+
+Blocks inside a definition keep their shape, and definition lists built from `<div>` groups are printed (P2A-133,
+P2A-134).
+
+### Fixed
+
+- A `<dd>` holding a code block, a list, a table, a quote, a definition list or a second paragraph was printed as one
+  `: ` line, so every code example of a Sphinx API page came out as prose. Such a definition is now walked like a list
+  item's content: its first paragraph keeps the `: ` mark and each block follows at the list's column, as
+  @page2ai/core walks it. There is no definition list in CommonMark, so nothing is indented under the `: ` line. A
+  definition that holds only text, one paragraph or a row of `<div>`s prints what it did. docs.python.org
+  functions.html: 0 of 43 code blocks before, 43 of 43 now, each equal to Chrome's copy text.
+- Terms and definitions wrapped in `<div>` groups (Tailwind's description lists) and text standing in a `<dl>` were
+  dropped; they are printed now (P2A-134).
+- A `<pre>` whose first `<code>` is not the block's own printed only that `<code>`: a Sphinx grammar block, where the
+  `<code>` is one name inside a link, or one `<code>` per line. The code renderer reads the whole `<pre>` then
+  (core's half: P2A-135).
+
+### Measured
+
+- 28 definition-list shapes judged by a CommonMark reader (markdown-it-py): 21 fail on 1.7.14, 0 now; the 5 text-only
+  shapes print the same bytes. T380's 51 shapes: only the 3 `<dd>` shapes differ. T381's 35 list shapes: none differ.
+- 315 saved pages, 1.7.14 against this build: 299 identical, 16 changed; 2 of those were load noise (identical on a
+  repeat run), the other 14 each hold a `<dl>`: 3,905 words gained, list items at Chrome's depth on 7 pages more and on none fewer, no new indented code block; the only words
+  missing are the link targets of five `¶` anchors whose text now stands in a table.
+
 ## [1.7.14] - 2026-12-09
 
 Nested lists stay nested for a Markdown reader, and a paragraph, table or list after a block in a list item stays in
