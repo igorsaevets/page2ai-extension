@@ -22,8 +22,8 @@ A table cell keeps its links, code and bold text (P2A-137).
 - In a cell a button is the text it shows, not `[Button: …]`, and a badge is its text, not `[Badge: …]`; an icon is
   its `<title>` or `aria-label`; the label of a button that shows nothing (an info or a copy button) stays out; a
   `<style>` inside a cell prints no CSS.
-- Rows the page does not show (`display: none`, `visibility: hidden`, `hidden`) and rows with no text are dropped, as
-  @page2ai/core drops them.
+- Rows the page does not show (`display: none`, `visibility: hidden`, `hidden`) are dropped, as @page2ai/core drops
+  them (core reads only inline styles), and so is a row with no text in any cell, which core keeps.
 - The post-processing's link dedupe dropped the second of two table rows that link to the same anchor; it leaves table
   rows alone now. A `<br>` inside a link label is a space, not glued words.
 
