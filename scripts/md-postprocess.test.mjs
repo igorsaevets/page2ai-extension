@@ -2,6 +2,7 @@
 // Unit test for cleanupPunctuation in lib/core/md-postprocess.ts (P2A-016). Node 24 strips the types, so the module
 // is imported as it ships. Each case is an input and the exact output: the space the renderer's join leaves before
 // a mark that ends a word goes, a space the page itself has before a token stays.
+// Also dedupeAdjacentLinks on table rows (P2A-137): a row that links where the row above links is a row of its own.
 //
 //   node scripts/md-postprocess.test.mjs
 //   PP_MODULE=<path to another md-postprocess.ts> node scripts/md-postprocess.test.mjs   (run it on another build)
@@ -10,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MOD = process.env.PP_MODULE || join(ROOT, 'lib/core/md-postprocess.ts');
-const { cleanupPunctuation } = await import(pathToFileURL(MOD).href);
+const { cleanupPunctuation, dedupeAdjacentLinks } = await import(pathToFileURL(MOD).href);
 const ON = { cleanupPunctuation: true };
 
 const same = (s) => [s, s];
@@ -50,9 +51,22 @@ const CASES = [
   ['table row', ...same('| a . | b , |')],
 ];
 
+// dedupeAdjacentLinks: a table row is data (P2A-137: Cloudflare's limits table lost its second Static Asset row whole).
+const LINK_CASES = [
+  ['two table rows that link to one anchor',
+    ...same('| Number of [Static Asset](https://e.test/l#a) files | 20,000 |\n| Individual [Static Asset](https://e.test/l#a) file size | 25 MiB |')],
+  ['two cells of one row with the same link', ...same('| [Yes](https://e.test/fn) | [Yes](https://e.test/fn) |')],
+  ['table rows in a quote', ...same('> | [A](https://e.test/a) | 1 |\n> | [A](https://e.test/a) | 2 |')],
+  ['table rows in a list item', ...same('   | [A](https://e.test/a) | 1 |\n   | [A](https://e.test/a) | 2 |')],
+  // the pass itself still works on prose (control)
+  ['two prose lines with one link', '[A](https://e.test/a)\n[A](https://e.test/a)', '[A](https://e.test/a)'],
+  ['one prose line with a link twice', 'see [A](https://e.test/a) [A](https://e.test/a)', 'see [A](https://e.test/a)'],
+];
+
 let failed = 0;
-for (const [name, input, want] of CASES) {
-  const got = cleanupPunctuation(input, ON);
+for (const [fn, opts, cases] of [[cleanupPunctuation, ON, CASES], [dedupeAdjacentLinks, { dedupeAdjacentLinks: true }, LINK_CASES]])
+for (const [name, input, want] of cases) {
+  const got = fn(input, opts);
   const ok = got === want;
   if (!ok) failed++;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      input ${JSON.stringify(input)}\n      want  ${JSON.stringify(want)}\n      got   ${JSON.stringify(got)}`}`);
@@ -60,5 +74,6 @@ for (const [name, input, want] of CASES) {
 const off = cleanupPunctuation('word . and **Vim** ,', { cleanupPunctuation: false });
 if (off !== 'word . and **Vim** ,') failed++;
 console.log(`${off === 'word . and **Vim** ,' ? 'PASS' : 'FAIL'}  option off: text unchanged`);
-console.log(`${CASES.length + 1 - failed}/${CASES.length + 1} passed (${MOD})`);
+const total = CASES.length + 1 + LINK_CASES.length;
+console.log(`${total - failed}/${total} passed (${MOD})`);
 process.exit(failed ? 1 : 0);

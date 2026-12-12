@@ -810,10 +810,64 @@ export const isAnchorContentOnlyImage = (a: Element): boolean => {
   return true;
 };
 
-export const collectAnchorText = (el: Element): string => {
+// A button, an image and a form control are boxes of their own: two chips side by side are two labels (cursor.com's
+// model table printed `AgentThinking`), two logos two names (`AnthropicAnthropic`), a flag and its country two words.
+const EDGE_BOX_TAGS = new Set([
+  'button', 'img', 'picture', 'svg', 'video', 'audio', 'canvas', 'iframe', 'object', 'embed', 'input', 'select',
+  'textarea',
+]);
+
+// White space or a box edge at the start (or the end) of a node, where the page shows a gap.
+export const hasEdgeGap = (n: Node, end: boolean): boolean => {
+  if (n.nodeType === Node.ELEMENT_NODE) {
+    if (EDGE_BOX_TAGS.has((n as Element).localName)) return true;
+    const d = getCachedComputedStyle(n as Element).display || 'inline';
+    if (!d.startsWith('inline') && d !== 'contents') return true;
+  }
+  const t = n.textContent || '';
+  return end ? /\s$/.test(t) : /^\s/.test(t);
+};
+
+// Parts joined as the page spaces them: a space only where the source has white space or a box edge between two
+// parts; parts[starts[k]...] came from nodes[k]. Used inside a <table> cell (P2A-137), where innerText gave the
+// page's spacing until 1.7.15: joined with a space each, `0<span>/12</span>` came out `0 / 12`, `[1]` (a citation
+// whose brackets are spans) `[ 1 ]`. Elsewhere the inline renderer still joins with a space (P2A-138).
+export const joinAsSpaced = (parts: string[], nodes: Node[], starts: number[]): string => {
+  let out = '';
+  let gap = false;
+  nodes.forEach((n, k) => {
+    const end = k + 1 < nodes.length ? starts[k + 1]! : parts.length;
+    if (starts[k] === end) {
+      // A node that printed nothing: white space the page shows is a gap (`UTI<span>&nbsp;</span>conformation`,
+      // Wikipedia's infobox labels); a hidden element is not on the page, and an element with words that printed
+      // nothing (a screen-reader-only label) leaves no gap of its own. A <br> is a line break: in a link label, which
+      // has no line, it is a space (`Simultaneous outgoing<br>connections` read `outgoingconnections` in Cloudflare's
+      // limits table).
+      const t = n.textContent || '';
+      const el = n.nodeType === Node.ELEMENT_NODE ? (n as Element) : null;
+      if (el ? el.tagName === 'BR' || (/^\s+$/.test(t) && isContentVisible(el)) : /\s/.test(t)) gap = true;
+      return;
+    }
+    for (let i = starts[k]!; i < end; i++) {
+      if (out && (i > starts[k]! || gap || hasEdgeGap(n, false))) out += ' ';
+      out += parts[i];
+    }
+    gap = hasEdgeGap(n, true);
+  });
+  return out;
+};
+
+// `spaced`: join the parts as the page spaces them (joinAsSpaced), for a link inside a <table> cell.
+export const collectAnchorText = (el: Element, spaced = false): string => {
   const parts: string[] = [];
+  const seen: Node[] = [];
+  const starts: number[] = [];
   // The flat tree: a label kept in a custom element's shadow root names the link (P2A-088).
   for (const c of flatChildNodes(el)) {
+    if (spaced) {
+      seen.push(c);
+      starts.push(parts.length);
+    }
     if (c.nodeType === Node.TEXT_NODE) {
       // An icon's glyph is not part of the link text: `home Overview` was printed for «Overview» (P2A-063).
       if (isIconText(c)) continue;
@@ -849,11 +903,11 @@ export const collectAnchorText = (el: Element): string => {
         if (al) parts.push(al);
         continue;
       }
-      const sub = collectAnchorText(child);
+      const sub = collectAnchorText(child, spaced);
       if (sub) parts.push(sub);
     }
   }
-  return cleanInline(parts.join(' '));
+  return cleanInline(spaced ? joinAsSpaced(parts, seen, starts) : parts.join(' '));
 };
 
 // --- Pseudo-elements / math / meta (Sections 23, 35) ---

@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.16] - 2026-12-12
+
+A table cell keeps its links, code and bold text (P2A-137).
+
+### Fixed
+
+- A `<table>` cell was printed as its plain text, so a link in a cell lost its target: a list page where every title
+  links to its own page came out as bare titles. A cell is now rendered like the rest of the page, as @page2ai/core
+  renders it: a link keeps its target, code its backticks, bold its stars, and an image is written as its alt text. A
+  logo with neither an alt nor a link name stays out, and so does a link with no text (a vote arrow). A `<pre>` in a
+  cell keeps its lines, one code span each. Words keep the page's spacing and the letter case of the page's text (not
+  the case CSS draws); backslashes and backticks are written as the page has them, and a pipe is escaped so that the
+  row stays whole in every GFM reader (micromark splits a row at `\\|`).
+- In a cell a button is the text it shows, not `[Button: …]`, and a badge is its text, not `[Badge: …]`; an icon is
+  its `<title>` or `aria-label`; the label of a button that shows nothing (an info or a copy button) stays out; a
+  `<style>` inside a cell prints no CSS.
+- Rows the page does not show (`display: none`, `visibility: hidden`, `hidden`) and rows with no text are dropped, as
+  @page2ai/core drops them.
+- The post-processing's link dedupe dropped the second of two table rows that link to the same anchor; it leaves table
+  rows alone now. A `<br>` inside a link label is a space, not glued words.
+
+### Measured
+
+- The tables suite (24 checks: a list page, links, code, images, hidden and empty rows, buttons, icons, badges, a
+  `<style>` and pipes in cells): 7 pass on 1.7.15, 24 now. Every other suite passes; the shadow-DOM suite's two cell
+  checks now expect the cell's link.
+- 316 saved pages, 1.7.15 against this build (315 read by both): 209 identical, 106 changed, every change inside a table
+  (outside tables only the timing fields and load noise that a 1.7.15-against-1.7.15 control run shows on 38 pages).
+  Changed cells by kind: 747 gained code, 270 links, 192 bold; the rest are copy-button glyphs and icon-font ligatures
+  dropped, image alts, empty rows dropped, the source case of uppercase headers, and words that were glued now spaced.
+- A catalogue site's list page with 400 linked titles, read live: 0 of 400 titles kept their link on 1.7.15, 400 of
+  400 now; with the link markup removed, all 404 rows (4 of them headers) read as before.
+
 ## [1.7.15] - 2026-12-09
 
 Blocks inside a definition keep their shape, and definition lists built from `<div>` groups are printed (P2A-133,

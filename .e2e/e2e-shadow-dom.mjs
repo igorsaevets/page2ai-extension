@@ -170,7 +170,8 @@ try {
   check('/inline: the menu links in shadow roots are in the NAVIGATION block', [1, 2, 3].every((n) => nav.split('\n').includes(`- [Menu item ${n}](http://H/m/${n})`)), nav.trim().replace(/\n/g, '\\n'));
   check('/inline: a shadow chip stays inside its sentence', has(i, 'Before [Chip link](http://H/chip) **chip bold** after.'));
   check('/inline: a heading takes its shadow text', has(i, '## Shadow heading text'));
-  check('/inline: a table cell takes its shadow text', /^\|\s*Row\s*\|\s*Cell link\s*\|$/m.test(i));
+  // Since 1.7.16 a cell keeps its links (P2A-137); until then it was its text, `| Row | Cell link |`.
+  check('/inline: a table cell takes its shadow link', has(i, '| Row | [Cell link](http://H/cell) |'), (i.match(/^\| Row \|.*$/m) || [''])[0]);
   check('/inline: a <dt> and a <dd> take their shadow text', has(i, '**Term text**') && has(i, ': Definition text'));
   check('/inline: a link is named by the label in its shadow root', i.includes('[Label in a shadow root](http://H/al)'));
   check('/inline: a button is named by the label in its shadow root', i.includes('[Button: Button label in a shadow root]'));
@@ -201,7 +202,7 @@ try {
   check('/plain: plain nav links', has(pl, '- [Plain one](http://H/p1)') && has(pl, '- [Plain two](http://H/p2)'));
   check('/plain: a plain sentence', has(pl, 'Before [a plain link](http://H/chip) **plain bold** after.'));
   check('/plain: a <div> wrapper in an item', /^1\. Plain paragraph\n\n\s+```[^\n]*\n\s*plain line one\n\s*plain line two\n\s+```$/m.test(pl));
-  check('/plain: a plain table cell', /^\|\s*Row\s*\|\s*Plain cell\s*\|$/m.test(pl));
+  check('/plain: a plain table cell keeps its link', has(pl, '| Row | [Plain cell](http://H/cell) |'), (pl.match(/^\| Row \|.*$/m) || [''])[0]);
 } catch (e) {
   check('suite ran', false, String(e?.stack || e));
 } finally {

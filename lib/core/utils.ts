@@ -80,18 +80,6 @@ export const escapeMd = (t: string | null | undefined, stripNoisy = false): stri
     .replace(/\]/g, '\\]');
 };
 
-export const escapeMdTableCell = (t: string | null | undefined): string => {
-  if (!t) return '';
-  return String(t)
-    .replace(/\u00a0/g, ' ')
-    .replace(/\\/g, '\\\\')
-    .replace(/`/g, '\\`')
-    .replace(/\|/g, '\\|')
-    .replace(/\r?\n/g, '<br>')
-    .replace(/[ \t]+/g, ' ')
-    .trim();
-};
-
 export const stripOuterBlankLines = (t: string | null | undefined): string =>
   (t || '').replace(/\u00a0/g, ' ').replace(/^\s*\n/, '').replace(/\n\s*$/, '');
 
