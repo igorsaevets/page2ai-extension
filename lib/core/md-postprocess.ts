@@ -349,6 +349,16 @@ export const dedupeAdjacentLinks = (
       continue;
     }
 
+    // A table row is data: two rows that link to the same place are two rows, and two cells with the same link are two
+    // cells. Until 1.7.15 a <table> cell was plain text and never reached this pass; with its links kept (P2A-137) the
+    // second of two rows that link to one anchor was dropped whole (Cloudflare's Workers limits lost «Individual Static
+    // Asset file size»). The rows of a table built from <div>s (P2A-123) were dropped the same way since 1.7.7.
+    if (splitLineLead(line)[1].startsWith('|')) {
+      out.push(line);
+      prevSigs = [];
+      continue;
+    }
+
     const curSigs = extractLinkSigs(trimmed);
     if (
       curSigs.length > 0 &&

@@ -193,6 +193,12 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: xvfb-run -a node .e2e/e2e-div-tables.mjs
+      # P2A-137 (1.7.16): a <table> cell keeps its links, code, bold and an image's alt text, spaced as the page
+      # spaces it; rows the page does not show and all-empty rows are dropped.
+      - name: Tables suite (agent script)
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: xvfb-run -a node .e2e/e2e-tables.mjs
       # P2A-098 (1.7.12): a PDF tab is read into core's PDF Markdown (markers, printed labels, escaped lines,
       # pdf_* frontmatter) from the popup and the bridge's sequence; a scan is refused with core's code.
       - name: PDF suite

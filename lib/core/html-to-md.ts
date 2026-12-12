@@ -11,9 +11,9 @@ import {
   cleanInline,
   cleanMailtoTelLabel,
   escapeMd,
-  escapeMdTableCell,
   isStepNumberLike,
   isWordPressNoiseLink,
+  longestRun,
   sanitizeFormFieldValue,
   stripOuterBlankLines,
 } from './utils';
@@ -24,7 +24,6 @@ import {
   collectAnchorText,
   findEnclosingHref,
   flatChildNodes,
-  hasShadowContent,
   findFirstImgInAnchor,
   getAriaHeadingLevel,
   getAttributeName,
@@ -39,6 +38,8 @@ import {
   getPseudoContent,
   isAnchorContentOnlyImage,
   isContentVisible,
+  isDecorativeAlt,
+  isDecorativeImageSrc,
   isDropdownButton,
   isIconGlyphElement,
   isIconText,
@@ -46,6 +47,7 @@ import {
   isRedundantListPseudoMarker,
   getVisibleLabelText,
   isSkippable,
+  joinAsSpaced,
   resolveLazyImageSrc,
   resolvePictureSrc,
   shouldSkipImage,
@@ -59,6 +61,12 @@ type ResolvedRenderOptions = Required<RenderOptions>;
 // every escape in the renderer must keep that behavior.
 const esc = (ctx: ExtractContext, t: string | null | undefined): string =>
   escapeMd(t, ctx.config.stripNoisyAttributesInLinkText);
+
+// In a table cell an image is written as its alt text (ctx.tableCell, P2A-137). Only a decorative image (a spacer,
+// an alt such as «icon») stays out: includeImages: false keeps images out of the page, and the alt in a cell is text,
+// as @page2ai/core writes it in both modes (BACKLOG T176 (v): a flag in a country column, a check mark in a plan table).
+const isDecorativeCellImage = (ctx: ExtractContext, src: string, alt: string): boolean =>
+  isDecorativeImageSrc(src, ctx.config) || isDecorativeAlt(alt, ctx.config);
 
 // --- Visual marker helpers (Section 23) ---
 
@@ -130,7 +138,13 @@ export const renderInlineNodes = (
 ): string => {
   const { config } = ctx;
   const parts: string[] = [];
+  const seen: Node[] = [];
+  const starts: number[] = [];
   for (const child of nodes) {
+    if (ctx.tableCell) {
+      seen.push(child);
+      starts.push(parts.length);
+    }
     if (child.nodeType === Node.TEXT_NODE) {
       if (isIconText(child)) continue;
       const t = cleanInline(child.textContent);
@@ -143,6 +157,16 @@ export const renderInlineNodes = (
     if (isIconGlyphElement(c)) {
       const nm = getIconOwnName(c);
       if (nm && isContentVisible(c)) parts.push(nm);
+      continue;
+    }
+    // In a table cell an <svg> is its name: its aria-label, else its <title> (an svg's name in SVG-AAM), as innerText
+    // printed the title until 1.7.15: a check mark in a plan table, cursor.com's capability chips («Agent»). Elsewhere
+    // an <svg> is skipped (skipSelectors).
+    if (ctx.tableCell && c.localName === 'svg') {
+      if (c.getAttribute('aria-hidden') !== 'true' && isContentVisible(c)) {
+        const nm = getIconOwnName(c) || cleanInline(c.querySelector(':scope > title')?.textContent || '');
+        if (nm) parts.push(esc(ctx, nm));
+      }
       continue;
     }
     if (isSkippable(c, config)) continue;
@@ -170,7 +194,7 @@ export const renderInlineNodes = (
       if (realImg && onlyImg) {
         const alt = cleanInline(realImg.getAttribute('alt') || realImg.getAttribute('aria-label') || '');
         const src = resolveLazyImageSrc(realImg).src;
-        if (shouldSkipImage(src, alt, config)) continue;
+        if (ctx.tableCell ? isDecorativeCellImage(ctx, src, alt) : shouldSkipImage(src, alt, config)) continue;
         if (config.typeLinkedImages) {
           const cls = classifyLink(href, alt, true);
           if (cls.type === 'social') {
@@ -182,11 +206,17 @@ export const renderInlineNodes = (
             continue;
           }
         }
-        if (src) parts.push(`[![${esc(ctx, alt || 'image')}](${src})](${href})`);
+        // In a table cell the image's alt is the link's text: an avatar that links to a profile. An image with no alt
+        // in a link with no name (a logo) stays out, as innerText left it until 1.7.15 and as @page2ai/core 0.5.3
+        // leaves it: Hacker News's logo and Wikipedia's infobox logo printed `[image](…)` (P2A-137).
+        if (ctx.tableCell) {
+          const name = alt || getAttributeName(c);
+          if (name) parts.push(`[${esc(ctx, name)}](${href})`);
+        } else if (src) parts.push(`[![${esc(ctx, alt || 'image')}](${src})](${href})`);
         else parts.push(`[image](${href})`);
         continue;
       }
-      let text = collectAnchorText(c);
+      let text = collectAnchorText(c, ctx.tableCell);
       if (text && !cleanInline(text.replace(ZERO_WIDTH_RE, ''))) {
         // A heading's self-anchor whose only text is a zero-width space (Mintlify) is not a link a reader sees.
         if (href.split('#')[0] === location.href.split('#')[0] && href.includes('#')) continue;
@@ -209,7 +239,9 @@ export const renderInlineNodes = (
         }
       }
       if (text && href) parts.push(`[${esc(ctx, text)}](${href})`);
-      else if (href) parts.push(`[link](${href})`);
+      // In a table cell a link with neither text nor a name is left out, as innerText left it until 1.7.15 and as
+      // @page2ai/core 0.5.3 leaves it: Hacker News's vote arrows printed `[link](…vote?id=…)` in every row (P2A-137).
+      else if (href && !ctx.tableCell) parts.push(`[link](${href})`);
       continue;
     }
     if (tag === 'STRONG' || tag === 'B') {
@@ -230,6 +262,10 @@ export const renderInlineNodes = (
     if (tag === 'IMG') {
       const alt = cleanInline(c.getAttribute('alt') || c.getAttribute('aria-label') || '');
       const { src, candidates } = resolveLazyImageSrc(c);
+      if (ctx.tableCell) {
+        if (alt && !isDecorativeCellImage(ctx, src, alt)) parts.push(esc(ctx, alt));
+        continue;
+      }
       if (shouldSkipImage(src, alt, config)) continue;
       if (alt || src) {
         parts.push(`![${esc(ctx, alt || 'image')}](${src})`);
@@ -244,6 +280,10 @@ export const renderInlineNodes = (
       const { src, candidates } = resolvePictureSrc(c);
       const ii = c.querySelector('img');
       const alt = ii ? cleanInline(ii.getAttribute('alt') || '') : '';
+      if (ctx.tableCell) {
+        if (alt && !isDecorativeCellImage(ctx, src, alt)) parts.push(esc(ctx, alt));
+        continue;
+      }
       if (shouldSkipImage(src, alt, config)) continue;
       if (src) {
         parts.push(`![${esc(ctx, alt || 'image')}](${src})`);
@@ -259,7 +299,9 @@ export const renderInlineNodes = (
       if (tex) parts.push(`$${cleanInline(tex)}$`);
       continue;
     }
-    if (isBadge(ctx, c)) {
+    // In a table cell a badge is its text, as a button is its label: a CVE table's status column printed
+    // `[Badge: unaffected]` on every row; innerText and @page2ai/core print the text (P2A-137).
+    if (!ctx.tableCell && isBadge(ctx, c)) {
       const t = cleanInline(c.textContent || '');
       if (t) parts.push(`[Badge: ${esc(ctx, t)}]`);
       continue;
@@ -272,13 +314,25 @@ export const renderInlineNodes = (
     ) {
       const t = getButtonLabel(c);
       const eh = findEnclosingHref(c);
+      if (ctx.tableCell) {
+        // In a table cell a button is what it shows, as innerText wrote it until 1.7.15 and as @page2ai/core writes
+        // it: a sortable column's header, an icon's title. `[Button: …]` filled cursor.com's and Google Trends' tables,
+        // and the aria-label of a button that shows nothing is a control's name repeated on every row («Additional
+        // model information», «Copy»), so it stays out (P2A-137).
+        const shown = renderInlineChildren(ctx, c, undefined, level + 1);
+        if (shown) parts.push(eh ? `[${shown}](${eh})` : shown);
+        continue;
+      }
       if (eh && t) parts.push(`[CTA Button: ${esc(ctx, t)}](${eh})`);
       else if (isDropdownButton(c)) parts.push(`[Dropdown Button: ${t}]`);
       else parts.push(`[Button: ${t}]`);
       continue;
     }
     if (INLINE_FORMATTING_TAGS.has(tag)) {
-      const t = renderInlineChildren(ctx, c, undefined, level + 1) || cleanInline(c.textContent);
+      // In a table cell an element whose content prints nothing prints nothing: its textContent is then a <style>'s
+      // CSS (Wikipedia's TemplateStyles in an infobox cell printed `.mw-parser-output .plainlist ol,…`) or hidden
+      // text, which innerText left out until 1.7.15 (P2A-137). Outside cells the fallback stays (BACKLOG T385 (l)).
+      const t = renderInlineChildren(ctx, c, undefined, level + 1) || (ctx.tableCell ? '' : cleanInline(c.textContent));
       if (t) parts.push(t);
       continue;
     }
@@ -289,7 +343,8 @@ export const renderInlineNodes = (
     const t = level > 60 ? cleanInline(c.textContent || '') : renderInlineChildren(ctx, c, undefined, level + 1);
     if (t) parts.push(t);
   }
-  return cleanInline(parts.join(' ')).replace(/\s+\n\s+/g, '\n');
+  const joined = ctx.tableCell ? joinAsSpaced(parts, seen, starts) : parts.join(' ');
+  return cleanInline(joined).replace(/\s+\n\s+/g, '\n');
 };
 
 // --- List items (P2A-025) ---
@@ -577,7 +632,116 @@ export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: nu
 
 // --- Table rendering (Section 29) ---
 
-export const renderTable = (table: HTMLTableElement, depth: number, flat = true): string[] => {
+// A cell of a <table> (renderTable) or of a table built without one (P2A-123; what counts as one: div-table.ts)
+// renders through the inline renderer, so a link keeps its target and a bold value stays bold; a line break inside a
+// cell becomes <br>. Its text is written as the page has it, as in a paragraph and in @page2ai/core (1.7.15 escaped
+// every backslash and backtick of the cell's innerText). A pipe gets an odd number of backslashes before it: micromark
+// (remark, MDX) reads `\\|` as an escaped backslash and a cell border, so a cell holding Java's `split("\\|")` lost
+// its row's last cell (P2A-137, T385 probe).
+const toTableCell = (md: string): string =>
+  md.replace(/ /g, ' ').replace(/(\\*)\|/g, (_m, b: string) => `${b.length % 2 ? b : `${b}\\`}|`).replace(/\r?\n/g, '<br>').replace(/[ \t]+/g, ' ').trim();
+
+// Elements whose rendering wraps their content (a link keeps its target, bold stays bold): never split inside them.
+const CELL_INLINE_WRAPPERS = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'CODE', 'BUTTON']);
+
+// A <pre> in a cell: one code span per line, its lines kept as lines (blank ones too), as @page2ai/core writes it
+// (codeLines). The inline renderer folded the block into one line, where innerText kept its lines until 1.7.15
+// (P2A-137: Wikipedia's table of Markdown examples).
+const preCellText = (pre: Element): string => {
+  const ls = codeBlockText(codeElementOf(pre)).replace(/\r/g, '').split('\n');
+  while (ls.length && !ls[0]!.trim()) ls.shift();
+  while (ls.length && !ls[ls.length - 1]!.trim()) ls.pop();
+  return ls
+    .map((l) => {
+      const t = l.trim();
+      if (!t) return '';
+      const fence = '`'.repeat(longestRun(t, '`') + 1);
+      const pad = t.startsWith('`') || t.endsWith('`') ? ' ' : '';
+      return `${fence}${pad}${t}${pad}${fence}`;
+    })
+    .join('\n');
+};
+
+// The lines of a cell as a reader sees them: a <br> or a block box starts a new line (renderInlineNodes joins
+// those with a space; spinorama.org stacks one value per review with <br>).
+const cellLines = (ctx: ExtractContext, el: Element, level = 0): string[] => {
+  const out: string[] = [];
+  let run: Node[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    const t = renderInlineNodes(ctx, run);
+    if (t) out.push(t);
+    run = [];
+  };
+  for (const n of flatChildNodes(el, ctx.config.traverseShadowDom, ctx.config.includeHiddenMeaningfulText)) {
+    if (n.nodeType === Node.ELEMENT_NODE) {
+      const e = n as HTMLElement;
+      if (e.tagName === 'BR') {
+        flush();
+        continue;
+      }
+      // An <svg> in a <table> cell is named by renderInlineNodes (its aria-label or <title>); skipSelectors drop it.
+      if (ctx.tableCell && e.localName === 'svg') {
+        run.push(n);
+        continue;
+      }
+      if (isSkippable(e, ctx.config) || (!ctx.config.includeHiddenMeaningfulText && !isContentVisible(e))) continue;
+      if (e.tagName === 'PRE') {
+        flush();
+        const code = preCellText(e);
+        if (code) out.push(code);
+        continue;
+      }
+      const d = getCachedComputedStyle(e).display;
+      // In a <table> cell the cells of a table nested in it share their row's line (`a b<br>c d`), as innerText
+      // wrote them until 1.7.15 (P2A-137); one line per nested cell split every row.
+      const block = !d.startsWith('inline') && d !== 'contents' && !(ctx.tableCell && d === 'table-cell');
+      if (level < 6 && !CELL_INLINE_WRAPPERS.has(e.tagName) && (block || e.querySelector('br'))) {
+        flush();
+        out.push(...cellLines(ctx, e, level + 1));
+        continue;
+      }
+    }
+    run.push(n);
+  }
+  flush();
+  return out;
+};
+
+const renderCell = (ctx: ExtractContext, els: Element[]): string =>
+  els
+    .flatMap((e) => (CELL_INLINE_WRAPPERS.has(e.tagName) ? [renderInlineNodes(ctx, [e])] : cellLines(ctx, e)))
+    .map(toTableCell)
+    .filter(Boolean)
+    .join('<br>');
+
+// A row under display: none, visibility: hidden or `hidden`, up to its table, is not on the page; @page2ai/core leaves
+// the same rows out (P2A-012). innerText reads a display: none row in full, so until 1.7.15 such a row printed (P2A-137).
+const hiddenInTable = (ctx: ExtractContext, el: Element, table: Element): boolean => {
+  if (ctx.config.includeHiddenMeaningfulText) return false;
+  for (let e: Element | null = el; e && e !== table; e = e.parentElement) if (!isContentVisible(e)) return true;
+  return false;
+};
+
+// A <table> cell is rendered like the rest of the page, as @page2ai/core renders one (P2A-010): a link keeps its target,
+// code its backticks, bold its stars, and an image is written as its alt text. Until 1.7.15 a cell was its innerText,
+// so every title in a list of links lost its link and a cell holding only an image came out empty (P2A-137).
+// A shadow root and what a slot shows are read through flatChildNodes (P2A-088).
+const renderTableCell = (ctx: ExtractContext, cell: HTMLElement): string => {
+  // visibility: hidden keeps the cell's column and shows nothing in it.
+  if (!ctx.config.includeHiddenMeaningfulText && !isContentVisible(cell)) return '';
+  const was = ctx.tableCell;
+  ctx.tableCell = true;
+  try {
+    const md = renderCell(ctx, [cell]);
+    // A header cell's own bold is the header's: «**Name**» prints as «Name», as innerText printed it.
+    return cell.tagName === 'TH' ? md.replace(/^\*\*((?:(?!\*\*).)+)\*\*$/, '$1') : md;
+  } finally {
+    ctx.tableCell = was;
+  }
+};
+
+export const renderTable = (ctx: ExtractContext, table: HTMLTableElement, depth: number): string[] => {
   const lines: string[] = [];
   const pfx = INDENT.repeat(depth);
   const cap = table.querySelector(':scope > caption');
@@ -599,18 +763,20 @@ export const renderTable = (table: HTMLTableElement, depth: number, flat = true)
     if (!ar.length) ar = [...table.querySelectorAll('tr')];
   }
   const rd = ar
+    .filter((tr) => !hiddenInTable(ctx, tr, table))
     .map((tr) =>
-      [...tr.querySelectorAll<HTMLElement>(':scope > th, :scope > td')].flatMap((c) => {
-        // innerText does not read a shadow root or what a slot shows (P2A-088): such a cell takes its visible text.
-        const raw = flat && hasShadowContent(c) ? getVisibleLabelText(c) : c.innerText || c.textContent || '';
-        const text = escapeMdTableCell(raw);
-        const cs = Math.min(parseInt(c.getAttribute('colspan') || '1', 10) || 1, 20);
-        const cells = [text];
-        for (let i = 1; i < cs; i++) cells.push('');
-        return cells;
-      }),
+      [...tr.querySelectorAll<HTMLElement>(':scope > th, :scope > td')]
+        // A display: none cell has no column, as on the page (a narrow layout drops a column this way).
+        .filter((c) => ctx.config.includeHiddenMeaningfulText || getCachedComputedStyle(c).display !== 'none')
+        .flatMap((c) => {
+          const cs = Math.min(parseInt(c.getAttribute('colspan') || '1', 10) || 1, 20);
+          const cells = [renderTableCell(ctx, c)];
+          for (let i = 1; i < cs; i++) cells.push('');
+          return cells;
+        }),
     )
-    .filter((r) => r.length);
+    // A row with no text in any cell is spacing, such as a header's border row: it printed as `| | | | |`.
+    .filter((r) => r.some(Boolean));
   if (!rd.length) return lines;
   const mc = Math.max(...rd.map((r) => r.length));
   const nr = rd.map((r) => {
@@ -626,54 +792,6 @@ export const renderTable = (table: HTMLTableElement, depth: number, flat = true)
   lines.push('');
   return lines;
 };
-
-// A table built without <table> (P2A-123; what counts as one: div-table.ts). Each cell renders through the inline
-// renderer, so a link keeps its target and a bold value stays bold; a line break inside a cell becomes <br>.
-const toTableCell = (md: string): string =>
-  md.replace(/ /g, ' ').replace(/\\?\|/g, '\\|').replace(/\r?\n/g, '<br>').replace(/[ \t]+/g, ' ').trim();
-
-// Elements whose rendering wraps their content (a link keeps its target, bold stays bold): never split inside them.
-const CELL_INLINE_WRAPPERS = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'CODE', 'BUTTON']);
-
-// The lines of a cell as a reader sees them: a <br> or a block box starts a new line (renderInlineNodes joins
-// those with a space; spinorama.org stacks one value per review with <br>).
-const cellLines = (ctx: ExtractContext, el: Element, level = 0): string[] => {
-  const out: string[] = [];
-  let run: Node[] = [];
-  const flush = () => {
-    if (!run.length) return;
-    const t = renderInlineNodes(ctx, run);
-    if (t) out.push(t);
-    run = [];
-  };
-  for (const n of flatChildNodes(el, ctx.config.traverseShadowDom, ctx.config.includeHiddenMeaningfulText)) {
-    if (n.nodeType === Node.ELEMENT_NODE) {
-      const e = n as HTMLElement;
-      if (e.tagName === 'BR') {
-        flush();
-        continue;
-      }
-      if (isSkippable(e, ctx.config) || (!ctx.config.includeHiddenMeaningfulText && !isContentVisible(e))) continue;
-      const d = getCachedComputedStyle(e).display;
-      const block = !d.startsWith('inline') && d !== 'contents';
-      if (level < 6 && !CELL_INLINE_WRAPPERS.has(e.tagName) && (block || e.querySelector('br'))) {
-        flush();
-        out.push(...cellLines(ctx, e, level + 1));
-        continue;
-      }
-    }
-    run.push(n);
-  }
-  flush();
-  return out;
-};
-
-const renderCell = (ctx: ExtractContext, els: Element[]): string =>
-  els
-    .flatMap((e) => (CELL_INLINE_WRAPPERS.has(e.tagName) ? [renderInlineNodes(ctx, [e])] : cellLines(ctx, e)))
-    .map(toTableCell)
-    .filter(Boolean)
-    .join('<br>');
 
 export const renderDivTable = (ctx: ExtractContext, t: DivTable, depth: number): string[] => {
   const pfx = INDENT.repeat(depth);
@@ -1488,7 +1606,7 @@ export const renderNode = (
   } else if (tag === 'FORM') {
     return renderForm(ctx, el as HTMLFormElement, depth);
   } else if (tag === 'TABLE') {
-    return renderTable(el as HTMLTableElement, depth, config.traverseShadowDom);
+    return renderTable(ctx, el as HTMLTableElement, depth);
   } else if (tag === 'LI') {
     const parentTag = el.parentElement ? el.parentElement.tagName : '';
     const listType = opts.listType || (parentTag === 'OL' ? 'ol' : 'ul');

@@ -242,7 +242,7 @@ Yes. Page2AI converts the page as your browser shows it, so pages you are signed
 
 ### Does it keep code blocks, tables and tabbed code samples?
 
-Yes. Code blocks keep their lines and, when the page marks it, their language; tables keep their structure (merged header cells included), and in tabbed code samples the code of every tab is kept, not only the visible one.
+Yes. Code blocks keep their lines and, when the page marks it, their language; tables keep their structure (merged header cells included) and the links, code and bold in their cells, and in tabbed code samples the code of every tab is kept, not only the visible one.
 
 ### Does it use the site's llms.txt or a Markdown copy of the page?
 

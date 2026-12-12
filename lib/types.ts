@@ -307,6 +307,9 @@ export interface ExtractContext {
   state: ExtractorState;
   appendix: AppendixData;
   progress: ProgressCallback;
+  // Set while a <table> cell renders (P2A-137): an image is written as its alt text, and inline parts are joined as
+  // the page spaces them.
+  tableCell?: boolean;
 }
 
 export interface RenderOptions {
