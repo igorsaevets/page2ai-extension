@@ -167,8 +167,10 @@ export default defineBackground(() => {
         savedAt: Date.now(),
       };
       void browser.storage.session.set({ [resultCacheKey(tabId)]: cached });
-      void browser.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
-      void browser.action.setBadgeText({ tabId, text: '✓' });
+      // A refusal (a PDF not read, a bot wall instead of the page: P2A-114) is no ✓: the popup says why.
+      const refused = msg.result?.status === 'refused';
+      void browser.action.setBadgeBackgroundColor({ tabId, color: refused ? '#d97706' : '#16a34a' });
+      void browser.action.setBadgeText({ tabId, text: refused ? '!' : '✓' });
     }
 
     if (msg?.type === 'PAGE2AI_PROGRESS' && msg.step === STEP_INJECT_ERROR) {

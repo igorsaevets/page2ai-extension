@@ -20,7 +20,7 @@ import type {
   BridgeStatusQueryMessage,
   BridgeToggleMessage,
 } from '~/lib/messages';
-import type { AutoProfile, ExtractResult } from '~/lib/types';
+import type { AutoProfile, BotWall, ExtractResult } from '~/lib/types';
 
 type StatusTone = 'info' | 'busy' | 'ok' | 'warn' | 'error';
 
@@ -106,6 +106,14 @@ const describeResult = (r: ExtractResult): string => {
   return parts.join(' · ');
 };
 
+// P2A-114 (1.7.17): the popup's own words for a bot wall; an agent gets core's sentence (result.error.message).
+// A challenge is often passed by the browser within seconds, and the page then loads in the same tab.
+const wallStatus = (w: BotWall): string =>
+  w.kind === 'cloudflare-challenge'
+    ? `Not read: the site shows a Cloudflare check instead of the page (HTTP ${w.status}). ` +
+      'Once the page itself has loaded, press Extract again.'
+    : `Not read: the site's Cloudflare blocked this visit and showed its block page (HTTP ${w.status}), not the page.`;
+
 const copyMarkdown = async (markdown: string): Promise<boolean> => {
   try {
     // clipboardWrite permission lifts the transient-activation requirement,
@@ -134,9 +142,10 @@ const showResult = (result: ExtractResult, opts: { fromCache?: boolean } = {}): 
   }
 
   if (result.status === 'refused') {
-    // A PDF the extension does not read (1.7.12): the reason, nothing to copy.
+    // A PDF the extension does not read (1.7.12), or a bot wall instead of the page (1.7.17): the reason, nothing
+    // to copy.
     el.result.hidden = true;
-    setStatus(`Not read: ${result.error?.message ?? 'this PDF'}`, 'error');
+    setStatus(result.wall ? wallStatus(result.wall) : `Not read: ${result.error?.message ?? 'this PDF'}`, 'error');
     return;
   }
   if (result.status === 'fallback-after-crash') {

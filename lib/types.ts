@@ -361,8 +361,20 @@ export interface QualityReport {
 }
 
 // 'refused' (1.7.12): a PDF the extension does not turn into Markdown (a scan, a password, over a cap); `error` names
-// core's code and the reason, and there is no Markdown.
+// core's code and the reason, and there is no Markdown. 1.7.17 (P2A-114): also a bot wall the tab showed instead of
+// the page, named in `wall`.
 export type ExtractStatus = 'ok' | 'fallback-after-crash' | 'refused';
+
+/** A bot wall instead of the page (1.7.17, P2A-114): Cloudflare's challenge page or its block page. */
+export type BotWallKind = 'cloudflare-challenge' | 'cloudflare-block';
+
+export interface BotWall {
+  kind: BotWallKind;
+  /** The document's HTTP status, from its navigation entry. */
+  status: number;
+  /** What showed it, in a few words. */
+  evidence: string;
+}
 
 export interface ExtractResult {
   status: ExtractStatus;
@@ -376,4 +388,6 @@ export interface ExtractResult {
   /** A PDF read from the tab (1.7.12): its page count and the pages read. */
   pdf?: { pages: number; pagesRead: string };
   error?: { name: string; message: string };
+  /** With status 'refused': the bot wall the tab showed instead of the page (1.7.17). */
+  wall?: BotWall;
 }

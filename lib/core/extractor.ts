@@ -20,6 +20,7 @@ import {
   isInsideDangerousNavigationArea,
   resetComputedStyleCache,
 } from './dom';
+import { describeBotWall, findBotWall } from './bot-wall';
 import { deriveFlags, resolveConfig } from './profiles';
 import { renderNode } from './html-to-md';
 import { normalizeMarkdownPreserveCode, postProcessMarkdown } from './md-postprocess';
@@ -448,6 +449,23 @@ export const runExtractor = async (
   const state = createExtractorState();
   const appendix = createAppendix();
   const ctx: ExtractContext = { config, flags, state, appendix, progress };
+
+  // P2A-114: a bot wall (Cloudflare's challenge or block page) is not the page. Checked before anything waits for the
+  // page or touches it, so the wall's own text is never returned as the page's.
+  const wall = findBotWall(document);
+  if (wall) {
+    progress('wall', `${wall.kind}, HTTP ${wall.status}: ${wall.evidence}`, 'error');
+    return {
+      status: 'refused',
+      markdown: '',
+      filename: '',
+      profile: config.activeProfile,
+      tabsCaptured: 0,
+      dropdownsCaptured: 0,
+      error: { name: wall.kind, message: describeBotWall(wall) },
+      wall,
+    };
+  }
 
   try {
     progress('start', `profile="${config.activeProfile}"`);

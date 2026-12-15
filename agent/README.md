@@ -34,7 +34,9 @@ and always replaces the file extension with `.json`. Both paths must be inside t
 `browser_evaluate` with `function: "() => __page2aiAgent.extract()"` and `filename`. Relative file names resolve
 against the workspace root, and the file must stay inside it.
 
-**The result** is one JSON object: `markdown`, `status` (`ok`, or `fallback-after-crash` when the extractor failed), `title`, `url`, `profile`,
+**The result** is one JSON object: `markdown`, `status` (`ok`; `fallback-after-crash` when the extractor failed;
+`refused` since 1.7.17 when the page is a Cloudflare challenge or block page that came with an HTTP error: `markdown`
+is then empty, `error.message` says which wall it is, and `wall` holds its `kind`, `status` and `evidence`), `title`, `url`, `profile`,
 `filename`, `page2ai` (the build), `log` (the progress lines the popup shows) and the extractor's counters.
 To get the Markdown alone: `jq -r .markdown result.json > page.md`.
 

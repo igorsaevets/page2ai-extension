@@ -25,6 +25,11 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
 const HANDSHAKE_MS = 10_000;
 // Ids of the per-tab frame shim registrations (registerRafShim, P2A-084).
 const RAF_SHIM_PREFIX = 'p2a-bridge-raf-';
+// P2A-114: how long a Cloudflare challenge is waited out (within the agent's timeout_ms), the least
+// time worth waiting, and how often the tab is looked at meanwhile.
+const CHALLENGE_WAIT_MS = 10_000;
+const CHALLENGE_MIN_WAIT_MS = 2_000;
+const CHALLENGE_POLL_MS = 500;
 // The retry that outlives the service worker: a setTimeout dies with it after
 // 30 s idle, so a server started later was reached only when some event woke
 // the worker. Chrome fires alarms at most every 30 s (unpacked: no limit).
@@ -136,6 +141,10 @@ interface ConvertRequest {
   };
 }
 
+// The bridge's answer for a bot wall (P2A-114): the extractor's sentence, the same as core's.
+const wallMessage = (result: ExtractResult): string =>
+  `The page in the browser was not read: ${result.error?.message ?? result.wall?.kind ?? 'a bot wall'}`;
+
 interface PendingConvert {
   requestId: string;
   tabId: number;
@@ -145,6 +154,10 @@ interface PendingConvert {
   timer: ReturnType<typeof setTimeout>;
   // The document the checks passed and the extractor went into (Chrome 106+).
   documentId?: string;
+  // What a second injection needs after a challenge the browser passed (P2A-114), and when the
+  // agent's timeout_ms runs out (Date.now() ms).
+  req: ConvertRequest;
+  deadline: number;
 }
 
 type BridgeState = 'disconnected' | 'connecting' | 'connected';
@@ -244,6 +257,14 @@ export class BridgeClient {
     const pending = this.pending.get(tabId);
     if (!pending || bridgeRun !== pending.run) return false;
 
+    // P2A-114: a challenge the browser may still pass, after which the tab loads the page. The
+    // checks below hold for that document too (injectExtractor, then this method again).
+    if (result.status === 'refused' && result.wall?.kind === 'cloudflare-challenge' &&
+        !(pending.documentId && documentId && documentId !== pending.documentId) &&
+        !this.isRestrictedUrl(tabUrl) && this.awaitChallenge(pending, result, tabUrl)) {
+      return true;
+    }
+
     clearTimeout(pending.timer);
     this.pending.delete(tabId);
     // Checked after the load too; a script can still move the page meanwhile.
@@ -254,9 +275,11 @@ export class BridgeClient {
       this.sendError(pending.requestId, 'RESTRICTED_URL',
         `The page moved to ${this.safeHostname(tabUrl)}, which the Agent Bridge does not read`);
     } else if (result.status === 'refused') {
-      // A PDF the browser does not turn into Markdown (1.7.12): the server may read it itself.
-      this.sendError(pending.requestId, 'EXTRACTION_FAILED',
-        `The PDF in the browser was not read (${result.error?.name ?? 'pdf'}: ${result.error?.message ?? 'no reason given'})`);
+      // A PDF the browser does not turn into Markdown (1.7.12), or a bot wall instead of the page
+      // (1.7.17, P2A-114): the server may read it itself.
+      this.sendError(pending.requestId, 'EXTRACTION_FAILED', result.wall
+        ? wallMessage(result)
+        : `The PDF in the browser was not read (${result.error?.name ?? 'pdf'}: ${result.error?.message ?? 'no reason given'})`);
     } else if (result.status === 'fallback-after-crash') {
       // The plain-text fallback is not the page's Markdown: the server reads the page itself.
       this.sendError(pending.requestId, 'EXTRACTION_FAILED',
@@ -269,6 +292,68 @@ export class BridgeClient {
     }
     browser.tabs.remove(tabId).catch(() => undefined);
     return true;
+  }
+
+  // P2A-114: the browser often passes Cloudflare's challenge page by itself within seconds, and the
+  // tab then loads the page. So a challenge is not answered at once: the tab is watched for its next
+  // document while the agent's timeout_ms allows (CHALLENGE_WAIT_MS at most), with the frame shim
+  // back on for it, and the extractor goes into that document after the same checks as the first.
+  // False (answer now) when too little time is left, or no document id tells the documents apart.
+  // Fields, not constants, so the unit test can shorten them.
+  private challengeWaitMs = CHALLENGE_WAIT_MS;
+  private challengeMinWaitMs = CHALLENGE_MIN_WAIT_MS;
+  private challengePollMs = CHALLENGE_POLL_MS;
+
+  private awaitChallenge(pending: PendingConvert, result: ExtractResult, tabUrl: string): boolean {
+    const waitMs = Math.min(this.challengeWaitMs, pending.deadline - Date.now());
+    const challengeDoc = pending.documentId;
+    if (waitMs < this.challengeMinWaitMs || !challengeDoc) return false;
+    const { tabId } = pending;
+    const answer = (message: string): void => {
+      if (this.pending.get(tabId) !== pending) return; // answered meanwhile (the timer)
+      clearTimeout(pending.timer);
+      this.pending.delete(tabId);
+      browser.tabs.remove(tabId).catch(() => undefined);
+      this.sendError(pending.requestId, 'EXTRACTION_FAILED', message);
+    };
+    void (async () => {
+      const shim = await this.registerRafShim(tabUrl);
+      let next = false;
+      try {
+        next = await this.waitForNextDocument(tabId, challengeDoc, waitMs);
+      } finally {
+        void this.unregisterRafShim(shim);
+      }
+      if (this.pending.get(tabId) !== pending) return;
+      if (!next) {
+        const waited = (waitMs / 1000).toFixed(1).replace(/\.0$/, '');
+        answer(`${wallMessage(result)}; the browser had not got past the challenge after ${waited} s`);
+        return;
+      }
+      await this.injectExtractor(tabId, pending.req, pending.run);
+    })().catch((e) => answer(e instanceof Error ? e.message : String(e)));
+    return true;
+  }
+
+  // Looks at the tab until it holds a document other than `previous` that has loaded (true), for
+  // `ms` at most (false). Polled, not heard from tabs.onUpdated: the next document may have loaded
+  // before a listener was in place, and a page's own pushState fires updates as well.
+  private async waitForNextDocument(tabId: number, previous: string, ms: number): Promise<boolean> {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, Math.min(this.challengePollMs, Math.max(until - Date.now(), 0))));
+      if (!this.pending.has(tabId)) return false;
+      const tab = await browser.tabs.get(tabId).catch(() => null);
+      if (!tab) return false;
+      if (tab.status !== 'complete') continue;
+      // Nothing runs in a page the bridge does not read: injectExtractor refuses it.
+      if (tab.url && this.isRestrictedUrl(tab.url)) return true;
+      const [probe] = await browser.scripting
+        .executeScript({ target: { tabId }, func: () => document.readyState })
+        .catch(() => []);
+      if (probe?.documentId && probe.documentId !== previous && probe.result === 'complete') return true;
+    }
+    return false;
   }
 
   /** Called when a PAGE2AI_PROGRESS inject-error arrives for a tab. */
@@ -547,7 +632,7 @@ export class BridgeClient {
     }, timeoutMs + 5_000);
 
     const run = crypto.randomUUID();
-    this.pending.set(tabId, { requestId: req.id, tabId, url: req.url, run, timer });
+    this.pending.set(tabId, { requestId: req.id, tabId, url: req.url, run, timer, req, deadline: Date.now() + timeoutMs });
 
     try {
       try {
@@ -558,73 +643,7 @@ export class BridgeClient {
       }
       if (!this.pending.has(tabId)) return; // timed out while waiting
 
-      // The browser has followed any redirect by now. Nothing runs in the page the
-      // tab ended on before it passes the checks the asked URL passed.
-      const landed = await browser.tabs.get(tabId).then((t) => t.url ?? '', () => '');
-      const landedRefusal = await this.refusal(landed);
-      if (!this.pending.has(tabId)) return;
-      if (landedRefusal) {
-        clearTimeout(this.pending.get(tabId)!.timer);
-        this.pending.delete(tabId);
-        browser.tabs.remove(tabId).catch(() => undefined);
-        this.sendError(req.id, landedRefusal.code,
-          `The page redirected to ${this.safeHostname(landed)}. ${landedRefusal.message}`);
-        return;
-      }
-
-      // A tab target means whatever document the tab holds when the call lands, and
-      // a script or meta refresh can commit another one after the check above. So
-      // the options call reports the document it ran in, that document's own URL
-      // is checked, and the extractor goes into that document only: pinned by
-      // documentIds, and it runs only where the options were staged (Chrome 155
-      // sends a pin on a document now in the back/forward cache to the current one).
-      const [staged] = await browser.scripting.executeScript({
-        target: { tabId },
-        func: (key: string, opts: unknown) => {
-          (globalThis as Record<string, unknown>)[key] = opts;
-          // 1.7.12: the type too, so a PDF in Chrome's viewer gets the PDF reader.
-          return { href: location.href, type: document.contentType };
-        },
-        // The agent's include_images / include_frontmatter (ignored before 1.6.0), and the
-        // run id the result must carry to answer this request.
-        args: [OPTIONS_GLOBAL_KEY, {
-          profile: 'auto',
-          overrides: {
-            includeImages: req.options.includeImages !== false,
-            includeFrontmatter: req.options.includeFrontmatter !== false,
-          },
-          bridgeRun: run,
-        } satisfies StagedOptions],
-      });
-      const pending = this.pending.get(tabId);
-      if (!pending) return;
-      const docUrl = typeof staged?.result?.href === 'string' ? staged.result.href : landed;
-      const file = isPdfType(staged?.result?.type) ? '/pdf-extractor.js' : '/extractor.js';
-      // The call ran, so the site access is there; what is left is the URL itself.
-      if (this.isRestrictedUrl(docUrl)) {
-        clearTimeout(pending.timer);
-        this.pending.delete(tabId);
-        browser.tabs.remove(tabId).catch(() => undefined);
-        this.sendError(req.id, 'RESTRICTED_URL',
-          `The page moved to ${this.safeHostname(docUrl)} before the extractor ran, which the Agent Bridge does not read`);
-        return;
-      }
-      pending.documentId = staged?.documentId;
-
-      void browser.scripting
-        .executeScript({
-          target: pending.documentId ? { tabId, documentIds: [pending.documentId] } : { tabId },
-          files: [file],
-        })
-        .catch((e) => {
-          if (this.pending.has(tabId)) {
-            clearTimeout(this.pending.get(tabId)!.timer);
-            this.pending.delete(tabId);
-            browser.tabs.remove(tabId).catch(() => undefined);
-            this.sendError(req.id, 'EXTRACTION_FAILED',
-              `Extractor injection failed: ${e instanceof Error ? e.message : String(e)}`);
-          }
-        });
+      await this.injectExtractor(tabId, req, run);
     } catch (e) {
       // Nothing to say if the request was answered meanwhile (its result, a
       // refusal, the timer): a second message for one id is not the protocol.
@@ -637,6 +656,78 @@ export class BridgeClient {
           e instanceof Error ? e.message : String(e));
       }
     }
+  }
+
+  // Checks the document the tab landed on, stages the options in it and sends the extractor
+  // there. Run once the tab has loaded, and again for the document a passed challenge leads to.
+  private async injectExtractor(tabId: number, req: ConvertRequest, run: string): Promise<void> {
+    // The browser has followed any redirect by now. Nothing runs in the page the
+    // tab ended on before it passes the checks the asked URL passed.
+    const landed = await browser.tabs.get(tabId).then((t) => t.url ?? '', () => '');
+    const landedRefusal = await this.refusal(landed);
+    if (!this.pending.has(tabId)) return;
+    if (landedRefusal) {
+      clearTimeout(this.pending.get(tabId)!.timer);
+      this.pending.delete(tabId);
+      browser.tabs.remove(tabId).catch(() => undefined);
+      this.sendError(req.id, landedRefusal.code,
+        `The page redirected to ${this.safeHostname(landed)}. ${landedRefusal.message}`);
+      return;
+    }
+
+    // A tab target means whatever document the tab holds when the call lands, and
+    // a script or meta refresh can commit another one after the check above. So
+    // the options call reports the document it ran in, that document's own URL
+    // is checked, and the extractor goes into that document only: pinned by
+    // documentIds, and it runs only where the options were staged (Chrome 155
+    // sends a pin on a document now in the back/forward cache to the current one).
+    const [staged] = await browser.scripting.executeScript({
+      target: { tabId },
+      func: (key: string, opts: unknown) => {
+        (globalThis as Record<string, unknown>)[key] = opts;
+        // 1.7.12: the type too, so a PDF in Chrome's viewer gets the PDF reader.
+        return { href: location.href, type: document.contentType };
+      },
+      // The agent's include_images / include_frontmatter (ignored before 1.6.0), and the
+      // run id the result must carry to answer this request.
+      args: [OPTIONS_GLOBAL_KEY, {
+        profile: 'auto',
+        overrides: {
+          includeImages: req.options.includeImages !== false,
+          includeFrontmatter: req.options.includeFrontmatter !== false,
+        },
+        bridgeRun: run,
+      } satisfies StagedOptions],
+    });
+    const pending = this.pending.get(tabId);
+    if (!pending) return;
+    const docUrl = typeof staged?.result?.href === 'string' ? staged.result.href : landed;
+    const file = isPdfType(staged?.result?.type) ? '/pdf-extractor.js' : '/extractor.js';
+    // The call ran, so the site access is there; what is left is the URL itself.
+    if (this.isRestrictedUrl(docUrl)) {
+      clearTimeout(pending.timer);
+      this.pending.delete(tabId);
+      browser.tabs.remove(tabId).catch(() => undefined);
+      this.sendError(req.id, 'RESTRICTED_URL',
+        `The page moved to ${this.safeHostname(docUrl)} before the extractor ran, which the Agent Bridge does not read`);
+      return;
+    }
+    pending.documentId = staged?.documentId;
+
+    void browser.scripting
+      .executeScript({
+        target: pending.documentId ? { tabId, documentIds: [pending.documentId] } : { tabId },
+        files: [file],
+      })
+      .catch((e) => {
+        if (this.pending.has(tabId)) {
+          clearTimeout(this.pending.get(tabId)!.timer);
+          this.pending.delete(tabId);
+          browser.tabs.remove(tabId).catch(() => undefined);
+          this.sendError(req.id, 'EXTRACTION_FAILED',
+            `Extractor injection failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      });
   }
 
   // P2A-084: Chrome runs no requestAnimationFrame callbacks in a tab that is not

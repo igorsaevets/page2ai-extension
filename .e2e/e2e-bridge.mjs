@@ -25,7 +25,7 @@
 //       npx wxt build --mode e2e   (grants http(s)://*/*: a user who allowed the bridge)
 //       node .e2e/e2e-bridge.mjs
 // A missing install, build or Chrome, or port 3025 held by another program, ends
-// the run with «SETUP FAIL: <what to do>» and exit code 2.
+// the run with «SETUP FAIL: <what to do>» and exit code 2 (E2E_BRIDGE_PORT=3031 runs it beside that program).
 //
 // EXT_PATH   built extension dir (default .output/chrome-mv3-e2e)
 // MCP_ENTRY  the server's dist/index.js (default node_modules/@page2ai/mcp/dist/index.js)
@@ -126,6 +126,25 @@ requestAnimationFrame(function () {
 });
 </script></body></html>`;
 
+// T399 (P2A-114): Cloudflare's walls, as the extension sees them in a real Chrome. A challenge the browser passes by
+// itself (here a cookie and a reload after CHALLENGE_PASS_MS, which Cloudflare's script does once it is satisfied),
+// a challenge it does not pass, and the block page. Strings are Cloudflare's public template; 192.0.2.1 is RFC 5737.
+const CHL_MARKER = `challenge-passed-${Date.now().toString(36)}`;
+const CHALLENGE_PASS_MS = 3000;
+const CHALLENGE_HTML = (passes) => `<!doctype html><html lang="en-US"><head><meta charset="utf-8"><title>Just a moment...</title></head>
+<body><div class="main-wrapper" role="main"><h1>wall-test.example</h1><p>Performing security verification</p>
+<div id="challenge-stage"></div><p>This website uses a security service to protect against malicious bots.</p>
+<div class="ray-id">Ray ID: <code>8f00000000000005</code></div></div>
+<script>window._cf_chl_opt = {cvId: '3', cZone: 'wall-test.example', cType: 'managed', cRay: '8f00000000000005'};</script>
+${passes ? `<script>setTimeout(function () { document.cookie = 'p2a_e2e_clearance=1; path=/'; location.reload(); }, ${CHALLENGE_PASS_MS});</script>` : ''}
+</body></html>`;
+const BLOCK_HTML = `<!doctype html><html lang="en-US"><head><meta charset="utf-8"><title>Attention Required! | Cloudflare</title></head>
+<body><div id="cf-wrapper"><div id="cf-error-details"><h1>Sorry, you have been blocked</h1>
+<h2>You are unable to access wall-test.example</h2><p>This website is using a security service to protect itself from online attacks.</p>
+<div class="cf-error-footer"><p><span>Cloudflare Ray ID: <strong>8f00000000000006</strong></span>
+<span>Your IP: <span>192.0.2.1</span></span><span>Performance &amp; security by Cloudflare</span></p></div></div></div></body></html>`;
+const PASSED_HTML = TEST_HTML.replace(MARKER, `${MARKER} ${CHL_MARKER}`);
+
 const hits = [];
 const server = createServer((req, res) => {
   hits.push({ browser: Boolean(req.headers['sec-fetch-mode']), path: req.url ?? '' });
@@ -136,6 +155,17 @@ const server = createServer((req, res) => {
   }
   if (req.url === '/img/slow.png') {
     setTimeout(() => { res.writeHead(404); res.end(); }, SLOW_IMAGE_MS);
+    return;
+  }
+  if (['/agent/cf-challenge-pass', '/agent/cf-challenge-stuck', '/agent/cf-block'].includes(req.url ?? '')) {
+    if (req.url === '/agent/cf-challenge-pass' && /(?:^|;\s*)p2a_e2e_clearance=1/.test(req.headers.cookie ?? '')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(PASSED_HTML);
+      return;
+    }
+    const block = req.url === '/agent/cf-block';
+    res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', server: 'cloudflare', ...(block ? {} : { 'cf-mitigated': 'challenge' }) });
+    res.end(block ? BLOCK_HTML : CHALLENGE_HTML(req.url === '/agent/cf-challenge-pass'));
     return;
   }
   res.setHeader('content-type', 'text/html; charset=utf-8');
@@ -156,7 +186,9 @@ const browserHits = (prefix) => hits.filter((h) => h.browser && h.path.startsWit
 // The extension reads its port when the background starts, so the test takes
 // the default one, as a user does, and stops if anything else holds it (a
 // Claude Desktop or Cursor running @page2ai/mcp would win the connection).
-const bridgePort = 3025;
+// E2E_BRIDGE_PORT (T399) runs it on another port while such an app keeps 3025: the extension is then
+// pinned to that port by its agentBridgePort setting, so it never talks to the other program.
+const bridgePort = Number(process.env.E2E_BRIDGE_PORT ?? 3025);
 const portFree = await new Promise((resolve) => {
   const s = createNetServer();
   s.once('error', () => resolve(false));
@@ -172,7 +204,8 @@ if (!portFree) {
     if (pid) holder = ` by ${execSync(`tasklist /FI "PID eq ${pid}" /FO CSV /NH`, { encoding: 'utf8' }).split(',')[0].replace(/"/g, '')} (PID ${pid})`;
   }
   server.close();
-  await setupFail(`port ${bridgePort} is held${holder}: quit the app running @page2ai/mcp (Claude Desktop, Cursor, ...) and run again`);
+  await setupFail(`port ${bridgePort} is held${holder}: quit the app running @page2ai/mcp (Claude Desktop, Cursor, ...) ` +
+    'or set E2E_BRIDGE_PORT to a free port in 3026-3032, and run again');
 }
 
 async function launch(headless) {
@@ -258,6 +291,13 @@ try {
     { timeout: 20000 },
   );
   extensionId = new URL(swTarget.url()).host;
+  if (bridgePort !== 3025) {
+    // Pinned before the bridge is on: the worker reads the setting when it starts, and the popup wakes it.
+    const worker = await swTarget.worker();
+    await worker.evaluate((port) => chrome.storage.local.set({ agentBridgePort: port }), bridgePort);
+    await worker.close();
+    await sleep(1000);
+  }
   console.log(`extension: ${EXT_PATH} (${extensionId})`);
   console.log(`server:    ${MCP_ENTRY}`);
   console.log(`expect:    ${EXPECT}; page ${pageUrl}; bridge port ${bridgePort}`);
@@ -510,6 +550,37 @@ try {
     check('a page with no text: the extension answers EXTRACTION_FAILED, not an empty page',
       browserHits('/agent/blank') > 0 && blankText.includes('EXTRACTION_FAILED') && blankText.includes('no text to extract'),
       blankText.slice(0, 200).replace(/\n/g, ' | '));
+
+    // T399 (P2A-114): a challenge the browser passes is waited out and the page is the answer; one it does not
+    // pass, and the block page, are EXTRACTION_FAILED with the wall's sentence (1.7.16 returned the wall as the page).
+    const passed = await rpc(31, 'tools/call', {
+      name: 'page_to_markdown',
+      arguments: { url: `${origin}/agent/cf-challenge-pass`, timeout_ms: 15000 },
+    }, 60000);
+    const passedText = (passed?.result?.content ?? []).map((c) => c.text ?? '').join('\n');
+    check('a challenge the browser passes: the page after it is the answer (P2A-114)',
+      browserHits('/agent/cf-challenge-pass') >= 2 && passedText.includes(CHL_MARKER) &&
+        !passedText.includes('Just a moment') && !/without the browser/.test(passedText),
+      passedText.slice(0, 200).replace(/\n/g, ' | '));
+    const stuck = await rpc(32, 'tools/call', {
+      name: 'page_to_markdown',
+      arguments: { url: `${origin}/agent/cf-challenge-stuck`, timeout_ms: 8000 },
+    }, 60000);
+    const stuckText = (stuck?.result?.content ?? []).map((c) => c.text ?? '').join('\n');
+    check('a challenge the browser does not pass: EXTRACTION_FAILED with the challenge sentence, not the wall as the page',
+      browserHits('/agent/cf-challenge-stuck') > 0 && stuckText.includes('EXTRACTION_FAILED') &&
+        stuckText.includes('answered with a challenge page (_cf_chl_opt in an inline script)') &&
+        /not got past the challenge after [0-9.]+ s/.test(stuckText) && !stuckText.includes('Performing security verification'),
+      stuckText.slice(0, 300).replace(/\n/g, ' | '));
+    const blocked = await rpc(33, 'tools/call', {
+      name: 'page_to_markdown',
+      arguments: { url: `${origin}/agent/cf-block`, timeout_ms: 15000 },
+    }, 60000);
+    const blockedText = (blocked?.result?.content ?? []).map((c) => c.text ?? '').join('\n');
+    check('the block page: EXTRACTION_FAILED with the block sentence, at once',
+      browserHits('/agent/cf-block') > 0 && blockedText.includes('EXTRACTION_FAILED') &&
+        blockedText.includes('answered with its block page') && !blockedText.includes('You are unable to access'),
+      blockedText.slice(0, 300).replace(/\n/g, ' | '));
 
     // T288 (P2A-084): content drawn in an animation frame comes through the background tab, and
     // the shim's registration is gone once the tab has loaded.
