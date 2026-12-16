@@ -55,6 +55,11 @@ jobs:
       - name: Agent Bridge page-check unit test
         run: node scripts/agent-bridge.test.mjs
 
+      # A Cloudflare challenge or block page that came with an HTTP error is refused, not read as the page; an
+      # ordinary page, an error page without those markers and every 2xx page are read as before (P2A-114).
+      - name: Bot wall unit test
+        run: node scripts/bot-wall.test.mjs
+
       # A connected bridge keeps the worker awake and Chrome installs an update only when it sleeps:
       # lib/update-reload.ts reloads into the update once no bridge request is in flight (T180).
       - name: Update reload unit test

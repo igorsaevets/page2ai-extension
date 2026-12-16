@@ -6,6 +6,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.17] - 2026-12-15
+
+A Cloudflare challenge or block page is no longer read as the page (P2A-114).
+
+### Fixed
+
+- When a site's Cloudflare answered with its block page («Sorry, you have been blocked», with a Ray ID) or its
+  challenge page («Just a moment...») instead of the page, the extension converted that page and returned it as `ok`:
+  the popup said the page was read, and an AI agent got the wall's text as the page's content. The extractor now
+  refuses such a page: its status is `refused`, the Markdown is empty, and the result says which wall it was (`wall`:
+  its kind, the HTTP status and the evidence).
+- Only a document that came with an HTTP error (400-599, from the navigation entry's `responseStatus`) is checked, so
+  a page that loaded normally is never refused. A challenge page is recognised by Cloudflare's challenge script
+  (`_cf_chl_opt`, or an `orchestrate` script under `/cdn-cgi/challenge-platform/`), not by its text, which Cloudflare
+  translates into the browser's language. The bot-detection script that ordinary pages behind Cloudflare load from
+  `/cdn-cgi/challenge-platform/` is not a marker, and neither is a Turnstile widget on an ordinary page. A block page
+  is recognised by its Ray ID together with its block sentence or its title, as @page2ai/core recognises it.
+- The popup says what happened, a check (press Extract again once the page itself has loaded) or a block, and the
+  toolbar badge shows an amber `!` instead of the green tick.
+- The Agent Bridge waits out a challenge the browser passes: when the tab shows a challenge, it watches the tab for
+  the next document for up to 10 seconds, never past the request's own deadline, and reads that document. A challenge
+  the browser has not passed by then, and a block page, answer the agent with `EXTRACTION_FAILED` and the wall's
+  sentence; the MCP server then answers by its own fetch, with a note that the browser did not get the page.
+
+### Changed
+
+- `.e2e/e2e-bridge.mjs` takes `E2E_BRIDGE_PORT` (3026-3032) to run beside an MCP client that holds port 3025: the
+  test extension is pinned to that port, so it never talks to the other program.
+
+### Measured
+
+- The bot-wall unit test (24 checks on synthetic pages) is new in CI. The Agent Bridge unit test has 9 new checks; 8
+  of them fail on 1.7.16 (the ninth pins the PDF refusal's message, which is unchanged).
+- Real Chrome, the extract-url runner on 8 synthetic pages: on 1.7.16 all 8 were `ok`, the five walls included (a
+  block page, a challenge with an orchestrate script, one with an inline `_cf_chl_opt`, a translated challenge, a
+  challenge sent with 503). Now those five are `refused` with the right kind, and the three controls (an article, a
+  403 error page, a page with a Turnstile widget) give the same Markdown as on 1.7.16.
+- Real Chrome through @page2ai/mcp 0.6.3 (the bridge e2e): a challenge that reloads into the page after 3 seconds
+  gives the page; a challenge that never passes and a block page give `EXTRACTION_FAILED` with the wall's sentence. A
+  build without this change (1.7.12) returned all three walls as the page.
+- 1,958 saved pages (test corpora and earlier probes): the challenge markers are on 2 of them, both saved challenge
+  pages, and the block markers on none. The bot-detection script is on 44 ordinary pages.
+
+### Known limits
+
+- A challenge the browser passes in the last seconds before the agent's deadline can end in `TIMEOUT`, and the MCP
+  server has no fallback for a timeout.
+- Cloudflare's other error pages (1020 access denied, 1015 rate limited, the 52x origin errors) are not recognised
+  yet.
+
 ## [1.7.16] - 2026-12-12
 
 A table cell keeps its links, code and bold text (P2A-137).

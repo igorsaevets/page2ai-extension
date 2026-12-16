@@ -33,6 +33,7 @@ const TAB = 7;
 const calls = [];
 let landedUrl = '';      // what tabs.get reports once the tab is complete
 let staged = null;       // the InjectionResult of the options call: the document the call landed in
+let probe = null;        // the InjectionResult of a call without args (1.7.17: the look at the tab during a challenge)
 // tabs.get; a case may swap it to hold the tab in its load
 let tabsGet = async (id) => ({ id, status: 'complete', url: landedUrl });
 globalThis.browser = {
@@ -45,7 +46,9 @@ globalThis.browser = {
   },
   scripting: {
     executeScript: async (d) => {
-      calls.push({ op: d.files ? 'files' : 'func', target: d.target, args: d.args, files: d.files });
+      const op = d.files ? 'files' : d.args ? 'func' : 'probe';
+      calls.push({ op, target: d.target, args: d.args, files: d.files });
+      if (op === 'probe') return probe ? [probe] : [];
       return d.files ? [{ frameId: 0, documentId: staged?.documentId }] : [staged];
     },
   },
@@ -206,6 +209,101 @@ check('a document of type application/pdf gets /pdf-extractor.js', filesCall()?.
 await convert('https://public.example/start',
   { documentId: 'DOC-HTML', frameId: 0, result: { href: 'https://public.example/start', type: 'text/html' } });
 check('a document of type text/html gets /extractor.js', filesCall()?.files?.[0] === '/extractor.js', JSON.stringify(calls));
+for (const p of client.pending.values()) clearTimeout(p.timer);
+client.pending.clear();
+
+// ── 1.7.17 (P2A-114): a bot wall the tab showed is not the page ──────────────
+// The extractor returns status 'refused' with `wall`. A challenge the browser may still pass is waited out: the tab
+// is looked at until it holds another document, and the extractor goes into that one with the same run id. A block
+// page, or a challenge the browser does not get past, is answered with EXTRACTION_FAILED and the wall's sentence, so
+// the server reads the page itself; never as the PDF refusal it was answered as before.
+const PAGE = 'https://public.example/start';
+const doc = (documentId) => ({ documentId, frameId: 0, result: { href: PAGE, type: 'text/html' } });
+const CHALLENGE = {
+  status: 'refused', markdown: '', filename: '', profile: 'auto', tabsCaptured: 0, dropdownsCaptured: 0,
+  error: { name: 'cloudflare-challenge', message: "HTTP 403: the site's Cloudflare answered with a challenge page (_cf_chl_opt in an inline script) instead of the page; the page itself was not received" },
+  wall: { kind: 'cloudflare-challenge', status: 403, evidence: '_cf_chl_opt in an inline script' },
+};
+const BLOCK = {
+  ...CHALLENGE,
+  error: { name: 'cloudflare-block', message: "HTTP 403: the site's Cloudflare answered with its block page, «Sorry, you have been blocked» (Cloudflare Ray ID), instead of the page; the page itself was not received" },
+  wall: { kind: 'cloudflare-block', status: 403, evidence: '«Sorry, you have been blocked» (Cloudflare Ray ID)' },
+};
+const until = async (cond, ms = 3000) => {
+  for (const end = Date.now() + ms; Date.now() < end && !cond();) await new Promise((r) => setTimeout(r, 5));
+  return cond();
+};
+client.challengePollMs = 10;
+
+// The challenge passes: the tab loads the page as a new document.
+let rid = await convert(PAGE, doc('DOC-CHL'));
+let chlRun = stagedRun();
+staged = doc('DOC-PAGE');
+probe = { documentId: 'DOC-PAGE', frameId: 0, result: 'complete' };
+const waiting = client.onResult(TAB, CHALLENGE, PAGE, 'DOC-CHL', chlRun);
+check('a challenge page: nothing is answered while the browser may still pass it',
+  waiting === true && sent.length === 0, JSON.stringify(sent));
+const reinjected = await until(() => calls.filter((c) => c.op === 'files').length === 2);
+const second = calls.filter((c) => c.op === 'files')[1];
+check('... the extractor goes into the next document, pinned to it',
+  reinjected && second?.target?.documentIds?.[0] === 'DOC-PAGE', JSON.stringify(calls));
+const restaged = calls.filter((c) => c.op === 'func');
+check('... with the same run id', restaged.length === 2 && restaged[1].args?.[1]?.bridgeRun === chlRun,
+  JSON.stringify(restaged.map((c) => c.args?.[1]?.bridgeRun)));
+client.onResult(TAB, RESULT, PAGE, 'DOC-PAGE', chlRun);
+check('... and the page is the answer',
+  sent.length === 1 && sent[0].type === 'result' && sent[0].id === rid && sent[0].markdown === RESULT.markdown,
+  JSON.stringify(sent));
+
+// The challenge stays: the same document after the wait.
+client.challengeWaitMs = 300;
+client.challengeMinWaitMs = 100;
+rid = await convert(PAGE, doc('DOC-CHL'));
+chlRun = stagedRun();
+probe = { documentId: 'DOC-CHL', frameId: 0, result: 'complete' };
+client.onResult(TAB, CHALLENGE, PAGE, 'DOC-CHL', chlRun);
+await until(() => sent.length > 0);
+check('a challenge the browser does not get past: EXTRACTION_FAILED with the wall\'s sentence, after the wait',
+  sent.length === 1 && sent[0].id === rid && sent[0].code === 'EXTRACTION_FAILED' &&
+    sent[0].message.includes('challenge page (_cf_chl_opt in an inline script)') && /not got past the challenge after 0\.3 s/.test(sent[0].message) &&
+    !/PDF/.test(sent[0].message) && calls.filter((c) => c.op === 'files').length === 1 && calls.some((c) => c.op === 'remove'),
+  JSON.stringify(sent));
+
+// Too little of the agent's time left: answered at once.
+client.challengeMinWaitMs = 2000;
+rid = await convert(PAGE, doc('DOC-CHL'));
+chlRun = stagedRun();
+client.pending.get(TAB).deadline = Date.now() + 500;
+client.onResult(TAB, CHALLENGE, PAGE, 'DOC-CHL', chlRun);
+check('a challenge with too little of timeout_ms left: answered at once with the wall\'s sentence',
+  sent.length === 1 && sent[0].id === rid && sent[0].code === 'EXTRACTION_FAILED' &&
+    /challenge page/.test(sent[0].message) && !/not got past/.test(sent[0].message) && !/PDF/.test(sent[0].message),
+  JSON.stringify(sent));
+
+// No document id (Chrome < 106): the documents cannot be told apart, so no wait.
+rid = await convert(PAGE, { frameId: 0, result: { href: PAGE, type: 'text/html' } });
+client.onResult(TAB, CHALLENGE, PAGE, undefined, stagedRun());
+check('a challenge in a browser without document ids: answered at once',
+  sent.length === 1 && sent[0].id === rid && sent[0].code === 'EXTRACTION_FAILED' &&
+    sent[0].message === `The page in the browser was not read: ${CHALLENGE.error.message}`,
+  JSON.stringify(sent));
+
+// The block page: no wait.
+rid = await convert(PAGE, doc('DOC-BLK'));
+client.onResult(TAB, BLOCK, PAGE, 'DOC-BLK', stagedRun());
+check('the block page: EXTRACTION_FAILED at once with the wall\'s sentence, not the PDF one',
+  sent.length === 1 && sent[0].id === rid && sent[0].code === 'EXTRACTION_FAILED' &&
+    sent[0].message === `The page in the browser was not read: ${BLOCK.error.message}`,
+  JSON.stringify(sent));
+
+// A PDF refusal keeps its words.
+rid = await convert(PAGE, doc('DOC-PDF2'));
+client.onResult(TAB, { status: 'refused', markdown: '', filename: '', error: { name: 'pdf-no-text', message: 'the PDF has no text layer' } },
+  PAGE, 'DOC-PDF2', stagedRun());
+check('a PDF refusal: its message as before',
+  sent.length === 1 && sent[0].message === 'The PDF in the browser was not read (pdf-no-text: the PDF has no text layer)',
+  JSON.stringify(sent));
+probe = null;
 for (const p of client.pending.values()) clearTimeout(p.timer);
 client.pending.clear();
 

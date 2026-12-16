@@ -238,7 +238,7 @@ No. The conversion runs inside your browser, the extension has no server of its 
 
 ### Does it work on pages behind a login, or on pages built by JavaScript?
 
-Yes. Page2AI converts the page as your browser shows it, so pages you are signed in to and single-page apps work; it waits for client-rendered content to appear before converting. Server-side converters (Jina Reader, Firecrawl and similar) fetch the URL from a server, not from your browser, so a page behind your sign-in needs your cookies sent along.
+Yes. Page2AI converts the page as your browser shows it, so pages you are signed in to and single-page apps work; it waits for client-rendered content to appear before converting. Server-side converters (Jina Reader, Firecrawl and similar) fetch the URL from a server, not from your browser, so a page behind your sign-in needs your cookies sent along. When a site answers with a Cloudflare check or block page instead of the page, Page2AI says so and does not hand you that page as the content; for an AI agent, the Agent Bridge waits a few seconds for the browser to get past the check and then reads the page itself.
 
 ### Does it keep code blocks, tables and tabbed code samples?
 

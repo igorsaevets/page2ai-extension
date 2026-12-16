@@ -196,6 +196,9 @@ try {
             quality: result.quality ?? null,
             tabsCaptured: result.tabsCaptured ?? 0,
             filename: result.filename ?? null,
+            // 1.7.17 (P2A-114): a refusal says why; a bot wall is named.
+            error: result.error ?? null,
+            wall: result.wall ?? null,
             mdChars: md.length,
             innerTextChars: truth.innerText.length,
             elapsedMs: Date.now() - started,
@@ -206,7 +209,8 @@ try {
         'utf8',
       );
       console.log(
-        `OK    ${url} -> ${slug}.md (${md.length} chars, profile=${result.profile}, status=${result.status}, ${Date.now() - started}ms)`,
+        `OK    ${url} -> ${slug}.md (${md.length} chars, profile=${result.profile}, status=${result.status}, ${Date.now() - started}ms)` +
+          (result.status !== 'ok' && result.error ? `\n      ${result.error.name}: ${result.error.message}` : ''),
       );
     } catch (e) {
       failures++;
