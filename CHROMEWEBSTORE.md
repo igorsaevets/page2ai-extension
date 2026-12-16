@@ -300,7 +300,7 @@ Skip for v1.0. Requires domain ownership via Google Search Console TXT record. O
 
 | Version | CHANGELOG date | On the Chrome Web Store |
 |---|---|---|
-| 1.7.17 | 2026-12-15 | To be uploaded and submitted from tag `v1.7.17` by the publish workflow. No new permission or host permission; the listing text is unchanged |
+| 1.7.17 | 2026-12-15 | Published 2026-12-16 (UTC): Chrome's update service served 1.7.17 at 02:15Z, the first check after the submit (00:09Z), so the start time is not measured; CRX = the release zip per entry (16 entries, 0 differences). Uploaded and submitted from tag `v1.7.17` by the publish workflow. No new permission or host permission; the listing text is unchanged |
 | after 1.5.1, to 1.7.16 | see CHANGELOG | Not recorded in this table |
 | 1.5.1 | 2026-10-18 | Published 2026-10-18 (UTC): Chrome's update service served 1.5.1 from 22:22Z, 37 min after the API submit (21:45:49Z); CRX = the release zip per entry. Uploaded and submitted from tag `v1.5.1` through the API |
 | 1.5.0 | 2026-10-17 | Published 2026-10-17 (UTC): Chrome's update service served 1.5.0 from 23:24Z, 31 min after the API submit; CRX = the release zip per entry. Uploaded and submitted from tag `v1.5.0` through the API; served until 1.5.1 |
