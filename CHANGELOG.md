@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.8.0] - 2027-01-01
+
+Preferred-language mode for code tabs (BL-134 / T419).
+
+- **Docs pages with a 10-language CodeGroup now return ONE language plus a footer, not ten.** New popup controls
+  pick the mode (`Preferred language` / `Active tab only` / `Every tab`) and the default language (Python → … → cURL),
+  and the same contract is exposed on the MCP tool as `tabs_mode`, `tabs_preferred_languages` and `tabs_include`.
+  Measured on docs.claude.com/Batches in an export Igor captured just before the rework (v1.7.17): 106,184 bytes with
+  70 tab panels totalling 46.5% of the body; with the new default the same page comes back at ~58K bytes, and a
+  skipped-tabs footer names cURL, CLI, TypeScript, C#, Go, Java, PHP, Ruby, Rust so an agent can re-request
+  `tabs_preferred_languages=["c#"]` or `tabs_include=["c#"]` without reading all the other panels first. OS-like
+  labels (Windows / macOS / Linux / Response / Request) are never filtered here; only CodeGroup-style language tabs
+  are touched. The popup remembers the last chosen mode and language in `chrome.storage.local`.
+- **Fenced code in a captured tab panel gets its language from the button label (P2A-150).** Mintlify and Docusaurus
+  put `Python` / `C#` / `Node.js` on the tab BUTTON, not on the rendered `<code class="language-…">`, so every
+  captured panel's fence used to come out as bare \`\`\`. The handler now normalizes the button's label through the
+  same alias table the filter uses (`C#` → `csharp`, `Node.js` → `nodejs`, `cURL` → `curl`, …) and stamps the first
+  opening fence. Closing fences and fences that already carry a language are left alone.
+- **Agent Bridge protocol forwards the three filter fields (optional).** Old extensions ignore them and fall back to
+  their own defaults (which are now `preferred` + `python/typescript/javascript`), so a stale 1.7.x still answers
+  when a newer MCP server talks to it.
+
 ## [1.7.17] - 2026-12-15
 
 A Cloudflare challenge or block page is no longer read as the page (P2A-114).

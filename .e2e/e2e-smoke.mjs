@@ -211,7 +211,13 @@ try {
       func: (key, opts) => {
         globalThis[key] = opts;
       },
-      args: ['__page2aiOptions', { profile: 'auto' }],
+      // BL-134 (T419): the fixture has <button>npm</button> + <button>pnpm</button>,
+      // neither matching the new default preferred list (python/ts/js). With the
+      // new default 'preferred' mode Phase 2 would click nothing and leave the
+      // pnpm panel's PNPM-SECRET-MARKER unread. The smoke still wants to prove
+      // the full-click path works, so pass tabsMode:'all' explicitly here. A
+      // preferred-mode assertion follows after the run.
+      args: ['__page2aiOptions', { profile: 'auto', overrides: { tabsMode: 'all' } }],
     });
     chrome.scripting
       .executeScript({ target: { tabId }, files: ['/extractor.js'] })

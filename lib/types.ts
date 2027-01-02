@@ -11,6 +11,8 @@ export type ProfileName =
 export type AutoProfile = ProfileName | 'auto';
 
 export type InteractionMode = 'none' | 'safe-tabs-and-details' | 'aggressive';
+// BL-134 (T419): per-extraction tab mode; the caller pays for what they read.
+export type TabsMode = 'preferred' | 'active' | 'all';
 export type LazyLoadMode = 'none' | 'safe' | 'full';
 export type TabPanelStrategy = 'safe' | 'balanced' | 'aggressive';
 export type VisualMarkersMode = 'none' | 'important-only' | 'all';
@@ -89,6 +91,10 @@ export interface ExtractorConfig {
   includePseudoBeforeText: boolean;
   includePseudoAfterText: boolean;
   extractTabs: boolean;
+  // BL-134 (T419): preferred-language mode knobs.
+  tabsMode: TabsMode;
+  tabsPreferredLanguages: string[];
+  tabsInclude: string[];
   tabClickWaitMs: number;
   tabSettleMs: number;
   maxTabGroups: number;

@@ -138,6 +138,10 @@ interface ConvertRequest {
     includeImages: boolean;
     includeFrontmatter: boolean;
     timeoutMs: number;
+    // BL-134 (T419): optional tab-filter knobs from the MCP server.
+    tabsMode?: 'preferred' | 'active' | 'all';
+    tabsPreferredLanguages?: string[];
+    tabsInclude?: string[];
   };
 }
 
@@ -695,6 +699,14 @@ export class BridgeClient {
         overrides: {
           includeImages: req.options.includeImages !== false,
           includeFrontmatter: req.options.includeFrontmatter !== false,
+          // BL-134 (T419): pass the tab-filter knobs through when the server
+          // sent them. Leaving a field undefined keeps the DEFAULTS value
+          // (tabsMode = 'preferred'), so old servers still get the new default.
+          ...(req.options.tabsMode !== undefined ? { tabsMode: req.options.tabsMode } : {}),
+          ...(req.options.tabsPreferredLanguages !== undefined
+            ? { tabsPreferredLanguages: req.options.tabsPreferredLanguages }
+            : {}),
+          ...(req.options.tabsInclude !== undefined ? { tabsInclude: req.options.tabsInclude } : {}),
         },
         bridgeRun: run,
       } satisfies StagedOptions],
