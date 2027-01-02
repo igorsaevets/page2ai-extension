@@ -62,23 +62,35 @@ export const stampFenceLanguageIfBlank = (text: string, buttonLabel: string): st
   if (!lang) return text;
   const lines = text.split('\n');
   let inside = false;
+  let delim: '`' | '~' | null = null;
+  // Match either a backtick fence (```+) or a tilde fence (~~~+) at the start
+  // of a line. The extension's chooseCodeFence switches to ~~~ when a captured
+  // sample already contains ```, so we MUST track the delim type: otherwise we
+  // could stamp a language onto a literal ``` line that lives INSIDE a ~~~
+  // sample and rewrite the sample's content (Copilot flagged this 2027-01-01).
+  const FENCE_RE = /^(```+|~~~+)([ \t]*)(.*)$/;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
     const trimmedEnd = line.replace(/\s+$/, '');
-    if (trimmedEnd.startsWith('```')) {
-      const rest = trimmedEnd.slice(3).trim();
-      if (!inside) {
-        // Opening fence. Only stamp the bare one; leave ```js alone.
-        if (rest === '') {
-          const trailing = line.slice(trimmedEnd.length);
-          lines[i] = '```' + lang + trailing;
-        }
-        inside = true;
-      } else {
-        // Closing fence — keep as-is regardless of info string.
-        inside = false;
+    const m = trimmedEnd.match(FENCE_RE);
+    if (!m) continue;
+    const thisDelim: '`' | '~' = m[1]!.charAt(0) === '~' ? '~' : '`';
+    const afterDelim = m[3] ?? '';
+    if (!inside) {
+      // Opening fence. Stamp only if it uses backticks AND carries no info.
+      if (thisDelim === '`' && afterDelim.trim() === '') {
+        const trailing = line.slice(trimmedEnd.length);
+        lines[i] = m[1] + lang + trailing;
       }
+      inside = true;
+      delim = thisDelim;
+    } else if (thisDelim === delim) {
+      // Closing fence (same delim type). Leave as-is.
+      inside = false;
+      delim = null;
     }
+    // A fence of the OTHER delim type inside a block is just content to the
+    // outer parser; do nothing.
   }
   return lines.join('\n');
 };

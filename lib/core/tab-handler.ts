@@ -88,9 +88,21 @@ export const computePhase2Order = (
       .filter(Boolean);
     return { order: [], skippedLabels: skipped };
   }
-  // 'preferred' (default)
-  const picked: HTMLElement[] = [];
+  // 'preferred' (default). BL-134 explicitly carves out OS-labels
+  // (Windows/macOS/Linux/Response/Request, ...): if no button in THIS group
+  // matches the preferred-language list AND the caller did not ask for any
+  // tabsInclude entry, the group is not a language CodeGroup at all. Fall
+  // back to 'all' for that group so Windows/macOS/Linux tabs keep being read
+  // in full (Igor's T419b decision). A group that does have a language match
+  // continues to be filtered as preferred even if it also holds non-language
+  // tabs (unlikely in practice: Mintlify CodeGroup / Docusaurus language
+  // tabs are a homogeneous set).
   const pref = findPreferredButton(buttons, config.tabsPreferredLanguages);
+  if (!pref && config.tabsInclude.length === 0) {
+    const order = activeButton ? buttons.filter((b) => b !== activeButton) : [...buttons];
+    return { order, skippedLabels: [] };
+  }
+  const picked: HTMLElement[] = [];
   if (pref && pref !== activeButton) picked.push(pref);
   for (const want of config.tabsInclude) {
     const match = buttons.find((b) => buttonMatchesLanguage(b, want));

@@ -113,6 +113,21 @@ it('handles the C# alias in a real-world opening fence', () => {
   assert.equal(out, '```csharp\nConsole.WriteLine("hi");\n```');
 });
 
+it('does NOT rewrite a backtick line that sits inside a ~~~ tilde block (Copilot 2027-01-01)', () => {
+  // When a captured sample contains ```, chooseCodeFence switches to ~~~.
+  // A naive stamper would see ``` as an opening fence and stamp it, corrupting
+  // the sample. We track the delim type, so the inner ``` is left alone.
+  const input = '~~~\nSome instructions:\n```\nprint("hi")\n```\nmore text\n~~~';
+  const out = stampFenceLanguageIfBlank(input, 'Python');
+  assert.equal(out, input);
+});
+
+it('stamps a ``` block that sits beside a ~~~ block (Mintlify mixed capture)', () => {
+  const input = '~~~\nprose with ```\n~~~\n\n```\nprint("hi")\n```';
+  const out = stampFenceLanguageIfBlank(input, 'Python');
+  assert.equal(out, '~~~\nprose with ```\n~~~\n\n```python\nprint("hi")\n```');
+});
+
 // --- buildPreferredFooterLine ---
 
 it('builds a human-readable footer naming the skipped tabs and the switches', () => {
