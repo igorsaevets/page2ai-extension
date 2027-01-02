@@ -474,6 +474,14 @@ try {
 }
 
 async function extract(browserPage, sw, url, options = {}) {
+  // BL-134 (T419): the fixtures in this suite are designed around every tab
+  // being captured (dedup, duplicate ids, actions-in-main, etc.). The new
+  // product default is tabsMode='preferred'; asserting on captured tab
+  // payloads would fail for fixtures whose labels never match the default
+  // preferred list. We inject tabsMode='all' here unless the caller overrode
+  // it (the preferred-mode behaviour is pinned by scripts/tab-preferred.test.mjs).
+  const mergedOverrides = { tabsMode: 'all', ...(options.overrides || {}) };
+  options = { ...options, overrides: mergedOverrides };
   await browserPage.goto(url, { waitUntil: 'load' });
   if (TARGET === 'agent') {
     const r = await browserPage.evaluate(`(${AGENT_FN})(${JSON.stringify(options)})`);
