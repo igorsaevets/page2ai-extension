@@ -145,7 +145,12 @@ try {
         func: (key, opts) => {
           globalThis[key] = opts;
         },
-        args: ['__page2aiOptions', { profile: 'auto' }],
+        // BL-134 (T419): the drift fixtures use Alpha/Bravo labels, neither of which
+        // matches the new default preferred list (python/ts/js). The drift test still
+        // wants to prove the full click path survives URL mutations, so it explicitly
+        // asks for the all-tabs mode here. The preferred-mode behaviour is covered by
+        // scripts/tab-preferred.test.mjs on the pure helpers.
+        args: ['__page2aiOptions', { profile: 'auto', overrides: { tabsMode: 'all' } }],
       });
       chrome.scripting
         .executeScript({ target: { tabId }, files: ['/extractor.js'] })
