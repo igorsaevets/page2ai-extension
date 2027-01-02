@@ -34,6 +34,8 @@ const el = {
   version: $<HTMLSpanElement>('#version'),
   pageHost: $<HTMLDivElement>('#page-host'),
   profile: $<HTMLSelectElement>('#profile'),
+  tabsMode: $<HTMLSelectElement>('#tabs-mode'),
+  tabsLang: $<HTMLSelectElement>('#tabs-lang'),
   extract: $<HTMLButtonElement>('#extract'),
   status: $<HTMLDivElement>('#status'),
   log: $<HTMLDetailsElement>('#log'),
@@ -212,11 +214,26 @@ const startExtract = async (): Promise<void> => {
   el.log.hidden = true;
   setStatus('Starting extraction…', 'busy');
 
+  const tabsMode = el.tabsMode.value as 'preferred' | 'active' | 'all';
+  const tabsLang = el.tabsLang.value;
+  // BL-134 (T419): popup writes tabsMode and tabsPreferredLanguages straight
+  // into overrides. The chosen language leads the list; python→ts→js stays
+  // behind as a fallback so a page without the chosen language still picks a
+  // sensible default instead of the active button.
+  const fallbackOrder = ['python', 'typescript', 'javascript'].filter((l) => l !== tabsLang);
   const request: ExtractRequestMessage = {
     type: 'PAGE2AI_EXTRACT',
     tabId: activeTabId,
-    options: { profile: el.profile.value as AutoProfile },
+    options: {
+      profile: el.profile.value as AutoProfile,
+      overrides: {
+        tabsMode,
+        tabsPreferredLanguages: [tabsLang, ...fallbackOrder],
+      },
+    },
   };
+  // Persist the choice so the next popup session opens with it.
+  void browser.storage.local.set({ tabsMode, tabsLang });
   let ack: ExtractAck | undefined;
   try {
     ack = (await browser.runtime.sendMessage(request)) as ExtractAck;
@@ -362,6 +379,17 @@ const initBridgeKey = (): void => {
 const init = async (): Promise<void> => {
   void initBridgeSwitch();
   el.version.textContent = `v${browser.runtime.getManifest().version}`;
+  // BL-134 (T419): restore the last chosen tabs mode and preferred language.
+  try {
+    const stored = (await browser.storage.local.get(['tabsMode', 'tabsLang'])) as {
+      tabsMode?: string;
+      tabsLang?: string;
+    };
+    if (stored.tabsMode) el.tabsMode.value = stored.tabsMode;
+    if (stored.tabsLang) el.tabsLang.value = stored.tabsLang;
+  } catch {
+    // storage unavailable — keep HTML defaults
+  }
   el.extract.addEventListener('click', () => void startExtract());
   el.copy.addEventListener('click', async () => {
     if (!lastResult?.markdown) return;

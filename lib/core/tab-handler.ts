@@ -30,6 +30,11 @@ import {
 } from './dom';
 import { renderNode } from './html-to-md';
 import { normalizeMarkdownPreserveCode } from './md-postprocess';
+import {
+  buildPreferredFooterLine,
+  normalizeLanguageLabel,
+  stampFenceLanguageIfBlank,
+} from './tab-lang';
 import type {
   ExtractContext,
   ExtractorState,
@@ -37,6 +42,78 @@ import type {
   TabGroup,
   TabPanelCapture,
 } from '../types';
+
+// --- BL-134 (T419): preferred-language mode helpers ---
+// The pure helpers (normalize, fence stamp, footer) live in tab-lang.ts so
+// scripts/tab-preferred.test.mjs can load them without pulling the DOM.
+
+const buttonMatchesLanguage = (btn: HTMLElement, candidate: string): boolean => {
+  const label = normalizeLanguageLabel(getButtonText(btn));
+  return label === normalizeLanguageLabel(candidate);
+};
+
+// Given a group's buttons, the active one and a list of language preferences,
+// return the FIRST preferred-language button whose label matches; null when
+// no candidate is in this group.
+const findPreferredButton = (
+  buttons: HTMLElement[],
+  preferred: readonly string[],
+): HTMLElement | null => {
+  for (const candidate of preferred) {
+    const match = buttons.find((b) => buttonMatchesLanguage(b, candidate));
+    if (match) return match;
+  }
+  return null;
+};
+
+// What Phase 2 should iterate for a given tabsMode:
+// - 'all': every non-active button (the pre-T419 default)
+// - 'active': nothing (Phase 1 only)
+// - 'preferred': the preferred-language button (if any and != active) plus
+//   every tabsInclude entry that matches a button and is not already covered.
+// Also returns the labels of the buttons we are deliberately SKIPPING, so the
+// renderer can append a footer under the captured panel.
+export const computePhase2Order = (
+  buttons: HTMLElement[],
+  activeButton: HTMLElement | undefined,
+  config: ResolvedConfig,
+): { order: HTMLElement[]; skippedLabels: string[] } => {
+  if (config.tabsMode === 'all') {
+    const order = activeButton ? buttons.filter((b) => b !== activeButton) : [...buttons];
+    return { order, skippedLabels: [] };
+  }
+  if (config.tabsMode === 'active') {
+    const skipped = (activeButton ? buttons.filter((b) => b !== activeButton) : [...buttons])
+      .map(getButtonText)
+      .filter(Boolean);
+    return { order: [], skippedLabels: skipped };
+  }
+  // 'preferred' (default)
+  const picked: HTMLElement[] = [];
+  const pref = findPreferredButton(buttons, config.tabsPreferredLanguages);
+  if (pref && pref !== activeButton) picked.push(pref);
+  for (const want of config.tabsInclude) {
+    const match = buttons.find((b) => buttonMatchesLanguage(b, want));
+    if (match && match !== activeButton && !picked.includes(match)) picked.push(match);
+  }
+  const keptSet = new Set<HTMLElement>(picked);
+  if (activeButton) keptSet.add(activeButton);
+  const skippedLabels = buttons
+    .filter((b) => !keptSet.has(b))
+    .map(getButtonText)
+    .filter(Boolean);
+  return { order: picked, skippedLabels };
+};
+
+const applyStampToRecord = (record: { text?: string; lines?: string[] }, buttonLabel: string): void => {
+  if (record.lines && record.lines.length > 0) {
+    const joined = record.lines.join('\n');
+    const stamped = stampFenceLanguageIfBlank(joined, buttonLabel);
+    if (stamped !== joined) record.lines = stamped.split('\n');
+  } else if (record.text) {
+    record.text = stampFenceLanguageIfBlank(record.text, buttonLabel);
+  }
+};
 
 // --- URL drift (Section 24) ---
 
@@ -898,7 +975,10 @@ export const extractTabPanels = async (ctx: ExtractContext): Promise<void> => {
             captured.text || (captured.lines ? captured.lines.join('\n') : ''),
           );
           if (pt) {
-            state.tabPanelsByButtonId.set(activeBid, { label: activeLabel, ...captured });
+            const rec = { label: activeLabel, ...captured };
+            // P2A-150: stamp fence language from the tab BUTTON's label.
+            applyStampToRecord(rec, activeLabel);
+            state.tabPanelsByButtonId.set(activeBid, rec);
             ctx.appendix.capturedTabs.push({ label: activeLabel, source: captured.source });
             ctx.progress('tabs', `active tab "${activeLabel}" captured (source: ${captured.source})`);
 
@@ -932,8 +1012,18 @@ export const extractTabPanels = async (ctx: ExtractContext): Promise<void> => {
     // change and would stop a real group), and the group ends where it began.
     // ---------------------------------------------------------------------
     const activeId = activeButton?.dataset?.aiExporterButtonId;
-    const order = g.buttons.filter((b) => b !== activeButton);
-    if (activeButton && !(activeId && state.tabPanelsByButtonId.has(activeId))) order.push(activeButton);
+    // BL-134 (T419): replace "every non-active button" with a mode-aware
+    // selection. In 'preferred' (the default) we only iterate the first-match
+    // preferred-language button plus any tabsInclude entry; in 'active' we
+    // iterate nothing; in 'all' we keep the pre-T419 behaviour.
+    const { order, skippedLabels } = computePhase2Order(g.buttons, activeButton, config);
+    if (
+      activeButton &&
+      config.tabsMode === 'all' &&
+      !(activeId && state.tabPanelsByButtonId.has(activeId))
+    ) {
+      order.push(activeButton);
+    }
     for (const btn of order) {
       if (state.tabCaptureAborted || guard.stopped) break;
       if (isTabPhaseBudgetExceeded(config, state)) {
@@ -989,13 +1079,39 @@ export const extractTabPanels = async (ctx: ExtractContext): Promise<void> => {
         const pt = normalizeMarkdownPreserveCode(cp.text || (cp.lines ? cp.lines.join('\n') : ''));
         if (!pt) continue;
 
-        state.tabPanelsByButtonId.set(bid, { label, ...cp });
+        const rec2 = { label, ...cp };
+        // P2A-150: stamp fence language from the tab BUTTON's label.
+        applyStampToRecord(rec2, label);
+        state.tabPanelsByButtonId.set(bid, rec2);
         ctx.appendix.capturedTabs.push({ label, source: cp.source });
         // Suppress the panel at its original location only because its content
         // is now exported under this button (#11).
         if (cp.panelEl) state.capturedTabPanelElements.add(cp.panelEl);
       } catch (e) {
         ctx.progress('tabs', `failed tab "${label}": ${String(e)}`, 'warn');
+      }
+    }
+
+    // BL-134 (T419): in 'preferred'/'active' modes append a footer to the
+    // active tab's captured panel naming the tabs we deliberately skipped.
+    // The agent sees what else is available without reading its code.
+    if (
+      (config.tabsMode === 'preferred' || config.tabsMode === 'active') &&
+      skippedLabels.length > 0 &&
+      activeButton
+    ) {
+      const activeBid2 = activeButton.dataset.aiExporterButtonId;
+      if (activeBid2) {
+        const record = state.tabPanelsByButtonId.get(activeBid2);
+        if (record) {
+          const activeLabel = record.label || getButtonText(activeButton);
+          const footer = buildPreferredFooterLine(activeLabel, skippedLabels);
+          if (record.lines && record.lines.length > 0) {
+            record.lines.push('', footer);
+          } else {
+            record.text = (record.text || '') + (record.text ? '\n\n' : '') + footer;
+          }
+        }
       }
     }
 

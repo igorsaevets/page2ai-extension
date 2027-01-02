@@ -50,6 +50,10 @@ export const DEFAULTS: ExtractorConfig = {
   includePseudoBeforeText: true,
   includePseudoAfterText: false,
   extractTabs: true,
+  // BL-134 (T419): preferred-language mode defaults. Override in the popup.
+  tabsMode: 'preferred',
+  tabsPreferredLanguages: ['python', 'typescript', 'javascript'],
+  tabsInclude: [],
   tabClickWaitMs: 700,
   tabSettleMs: 250,
   maxTabGroups: 30,
